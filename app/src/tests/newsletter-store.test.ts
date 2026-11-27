@@ -1,0 +1,5 @@
+import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {afterEach,expect,it} from 'vitest';
+import {listNewsletterDrafts,saveNewsletterDraft} from '../../server/newsletterStore';
+const roots:string[]=[];afterEach(()=>{for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
+it('persists editable drafts and rejects stale overwrites',()=>{const root=mkdtempSync(join(tmpdir(),'newsletter-'));roots.push(root);const draft=saveNewsletterDraft(root,{subject:'Leadership',headline:'A better way',article:'First version'});const edited=saveNewsletterDraft(root,{...draft,article:'My edited version'});expect(edited.revision).toBe(2);expect(()=>saveNewsletterDraft(root,{...draft,article:'stale'})).toThrow(/changed/);expect(listNewsletterDrafts(root)).toMatchObject([{id:draft.id,article:'My edited version'}]);});
+it('rejects invalid drafts',()=>{const root=mkdtempSync(join(tmpdir(),'newsletter-'));roots.push(root);expect(()=>saveNewsletterDraft(root,{subject:' '})).toThrow();expect(listNewsletterDrafts(root)).toEqual([]);});
