@@ -1,3 +1,5 @@
+import {listNewsletterDrafts,saveNewsletterDraft} from './newsletterStore.ts';
+import {writeNewsletter} from './newsletterWriter.ts';
 import {handlePlannerApi} from './plannerProduction.ts';
 import {handleProjectApi} from './projectApi.ts';
 import {DatabaseSync} from 'node:sqlite';
@@ -191,6 +193,13 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
 
   try {
     if(await handleProjectApi(req,res,ctx,readJsonBody,requireSameOriginJson))return true;
+    if(path==='/api/social/newsletter/drafts'||path==='/api/social/newsletter/generate'){
+      res.setHeader('cache-control','no-store');
+      try {if(req.method==='GET'&&path.endsWith('/drafts'))json(res,200,JSON.stringify(listNewsletterDrafts(dataRoot)));
+      else if(req.method==='POST'){requireSameOriginJson(req);const body=await readJsonBody(req,100000);json(res,200,JSON.stringify(path.endsWith('/generate')?await writeNewsletter(ctx,body):saveNewsletterDraft(dataRoot,body)));}
+      else json(res,405,JSON.stringify({error:'Method not supported.'}));}
+      catch(e){json(res,e instanceof SocialError?e.status:500,JSON.stringify({error:e instanceof SocialError?e.message:'Newsletter request failed.'}));}return true;
+    }
     if (path === '/api/identity') {
       res.setHeader('cache-control', 'no-store');
       json(res, req.method === 'GET' ? 200 : 405, JSON.stringify(req.method === 'GET' ? boxIdentity(ctx) : { error: 'Method not supported.' }));

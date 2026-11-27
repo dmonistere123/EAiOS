@@ -15,6 +15,7 @@ import Travel from '../pages/Travel';
 import Knowledge from '../pages/Knowledge';
 import Podcasts from '../pages/Podcasts';
 import SocialMedia from '../pages/SocialMedia';
+import Newsletter from '../pages/Newsletter';
 import Skills from '../pages/Skills';
 import Artifacts from '../pages/Artifacts';
 import Usage from '../pages/Usage';
@@ -43,6 +44,7 @@ export const router = createBrowserRouter([
       { path: 'knowledge', element: <Knowledge /> },
       { path: 'podcasts', element: <Podcasts /> },
       { path: 'social', element: <SocialMedia /> },
+      { path: 'social/newsletter', element: <Newsletter /> },
       { path: 'skills', element: <Skills /> },
       { path: 'artifacts', element: <Artifacts /> },
       { path: 'usage', element: <Usage /> },
