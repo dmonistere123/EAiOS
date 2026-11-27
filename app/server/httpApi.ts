@@ -1,4 +1,5 @@
 import {listNewsletterDrafts,saveNewsletterDraft} from './newsletterStore.ts';
+import {createNewsletterBanner} from './newsletterBanner.ts';
 import {writeNewsletter} from './newsletterWriter.ts';
 import {handlePlannerApi} from './plannerProduction.ts';
 import {handleProjectApi} from './projectApi.ts';
@@ -193,10 +194,10 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
 
   try {
     if(await handleProjectApi(req,res,ctx,readJsonBody,requireSameOriginJson))return true;
-    if(path==='/api/social/newsletter/drafts'||path==='/api/social/newsletter/generate'){
+    if(path==='/api/social/newsletter/drafts'||path==='/api/social/newsletter/generate'||path==='/api/social/newsletter/banner'){
       res.setHeader('cache-control','no-store');
       try {if(req.method==='GET'&&path.endsWith('/drafts'))json(res,200,JSON.stringify(listNewsletterDrafts(dataRoot)));
-      else if(req.method==='POST'){requireSameOriginJson(req);const body=await readJsonBody(req,100000);json(res,200,JSON.stringify(path.endsWith('/generate')?await writeNewsletter(ctx,body):saveNewsletterDraft(dataRoot,body)));}
+      else if(req.method==='POST'){try{requireSameOriginJson(req);}catch{throw new SocialError(403,'A same-origin JSON request is required.');}const body=await readJsonBody(req,11_000_000);json(res,200,JSON.stringify(path.endsWith('/generate')?await writeNewsletter(ctx,body):path.endsWith('/banner')?await createNewsletterBanner(ctx,body):saveNewsletterDraft(dataRoot,body)));}
       else json(res,405,JSON.stringify({error:'Method not supported.'}));}
       catch(e){json(res,e instanceof SocialError?e.status:500,JSON.stringify({error:e instanceof SocialError?e.message:'Newsletter request failed.'}));}return true;
     }

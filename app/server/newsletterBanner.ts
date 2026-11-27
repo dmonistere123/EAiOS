@@ -1,0 +1,24 @@
+import {randomUUID} from 'node:crypto';
+import {savedKey,type KeyContext} from './apiKeys.ts';
+import {socialStore,SocialError} from './socialStore.ts';
+import type {NewsletterDraft} from './newsletterStore.ts';
+
+/** Creates a draft-only banner. Reference images are sent only on explicit request. */
+export async function createNewsletterBanner(ctx:KeyContext,body:Record<string,unknown>){
+ const root=ctx.dataRoot??ctx.eaiosRoot;
+ const id=typeof body.id==='string'?body.id:'';const revision=body.revision;const prompt=typeof body.prompt==='string'?body.prompt.trim():'';
+ if(!/^[a-f0-9-]{36}$/i.test(id)||!Number.isInteger(revision)||!prompt||prompt.length>4000)throw new SocialError(400,'Save the draft and enter a banner direction.');
+ const token=savedKey(ctx,'hermes','OPENAI_API_KEY')||process.env.OPENAI_API_KEY||'';if(!token)throw new SocialError(503,'Add an OpenAI key in Settings to create a banner.');
+ const draft=socialStore(root,db=>{const row=db.prepare('SELECT body FROM newsletter_drafts WHERE id=?').get(id) as {body:string}|undefined;if(!row)throw new SocialError(404,'Draft not found.');return JSON.parse(row.body) as NewsletterDraft;});
+ if(draft.revision!==revision)throw new SocialError(409,'Save your latest draft before creating a banner.');
+ const rawImages=body.images??[];if(!Array.isArray(rawImages)||rawImages.length>4)throw new SocialError(400,'Choose up to four reference images.');
+ const images=rawImages.map((x:unknown)=>{if(!x||typeof x!=='object')throw new SocialError(400,'Invalid reference image.');const v=x as Record<string,unknown>;if(typeof v.data!=='string'||typeof v.mime!=='string'||!['image/png','image/jpeg','image/webp'].includes(v.mime)||v.data.length>2_700_000||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v.data))throw new SocialError(400,'Choose PNG, JPEG or WebP images under 2 MB each.');return {image_url:`data:${v.mime};base64,${v.data}`};});
+ const description=`Create a wide professional editorial banner for a LinkedIn newsletter. ${prompt}`;
+ const payload=images.length?{model:process.env.EAIOS_SOCIAL_IMAGE_MODEL||'gpt-image-2.5-flare',images,prompt:description,n:1,size:'1536x1024',quality:'low',output_format:'png'}:{model:process.env.EAIOS_SOCIAL_IMAGE_MODEL||'gpt-image-2.5-flare',prompt:description,n:1,size:'1536x1024',quality:'low',output_format:'png'};
+ let result:Response;try{result=await fetch('https://api.openai.com/v1/images/'+(images.length?'edits':'generations'),{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify(payload)});}catch{throw new SocialError(502,'Banner generation did not complete. Please retry deliberately.');}
+ if(!result.ok)throw new SocialError(502,'Banner generation failed. Your draft remains saved.');
+ const raw=await result.json() as {data?:{b64_json?:unknown}[]};const b64=raw.data?.[0]?.b64_json;
+ if(typeof b64!=='string'||b64.length>20_000_000||!/^[A-Za-z0-9+/=]+$/.test(b64))throw new SocialError(502,'Invalid banner response.');
+ const bytes=Buffer.from(b64,'base64');if(!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw new SocialError(502,'Invalid banner response.');
+ return socialStore(root,db=>{const row=db.prepare('SELECT body FROM newsletter_drafts WHERE id=?').get(id) as {body:string}|undefined;if(!row)throw new SocialError(404,'Draft not found.');const current=JSON.parse(row.body) as NewsletterDraft;if(current.revision!==revision)throw new SocialError(409,'The draft changed during generation; the new banner was not attached.');const bannerId=randomUUID();db.prepare('INSERT INTO images(id,data) VALUES(?,?)').run(bannerId,bytes);const updated={...current,bannerId,revision:current.revision+1,updatedAt:new Date().toISOString()};db.prepare('UPDATE newsletter_drafts SET body=? WHERE id=?').run(JSON.stringify(updated),id);return updated;});
+}
