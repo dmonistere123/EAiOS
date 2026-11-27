@@ -1,5 +1,6 @@
 import {handlePlannerApi} from './plannerProduction.ts';
 import {ProjectStore} from './projectStore.ts';
+import {extractProjectDocument} from './projectExtraction.ts';
 import {PlannerStore} from './plannerStore.ts';
 import {DatabaseSync} from 'node:sqlite';
 import { handleErmApi } from './ermApi.ts';
@@ -197,12 +198,14 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
       const store=new ProjectStore(dataRoot);
       try {
         const match=path.match(/^\/api\/projects\/([a-f0-9-]{36})(?:\/(archive|restore|sources|search))?$/i);
-        if(req.method==='GET'&&path==='/api/projects')json(res,200,JSON.stringify(store.list(url.searchParams.get('archived')==='1')));
+        const fileMatch=path.match(/^\/api\/projects\/([a-f0-9-]{36})\/sources\/([a-f0-9-]{36})\/file$/i);
+        if(req.method==='GET'&&fileMatch){const file=store.file(fileMatch[1],fileMatch[2]);if(!file)json(res,404,JSON.stringify({error:'File unavailable.'}));else{res.setHeader('content-type','application/octet-stream');res.setHeader('x-content-type-options','nosniff');res.setHeader('content-disposition',`attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`);res.end(Buffer.from(file.data));}}
+        else if(req.method==='GET'&&path==='/api/projects')json(res,200,JSON.stringify(store.list(url.searchParams.get('archived')==='1')));
         else if(req.method==='GET'&&match&&!match[2]){const value=store.get(match[1]);json(res,value?200:404,JSON.stringify(value??{error:'Project not found.'}));}
         else if(req.method==='GET'&&match?.[2]==='sources')json(res,200,JSON.stringify(store.sources(match[1])));
         else if(req.method==='GET'&&match?.[2]==='search')json(res,200,JSON.stringify(store.search(match[1],url.searchParams.get('q')??'')));
         else if(req.method==='POST'){
-          requireSameOriginJson(req);const body=await readJsonBody(req,12000);
+          try{requireSameOriginJson(req);}catch{json(res,403,JSON.stringify({error:'A same-origin JSON request is required.'}));return true;}const body=await readJsonBody(req,5_500_000);
           if(path==='/api/projects'){
             if(body.taskId!==undefined){
               if(typeof body.taskId!=='string')throw new Error('Invalid task');
@@ -210,11 +213,17 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
               const history=planner.history('local-executive',body.taskId);const task=history[0]?.task;if(!task||task.archived||!['one','three','five'].includes(task.lane))throw new Error('Task is unavailable');
             }
             json(res,200,JSON.stringify(store.create({title:String(body.title??''),purpose:String(body.purpose??''),...(typeof body.taskId==='string'?{taskId:body.taskId}:{})})));
+          }else if(match?.[2]==='sources'){
+            const project=store.get(match[1]);if(!project||project.archivedAt)throw new Error('Project unavailable');
+            if(typeof body.name!=='string'||!body.name.trim()||body.name.length>256||/[\\/\x00-\x1f]/.test(body.name)||typeof body.content!=='string'||!body.content||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.content))throw new Error('Invalid file');
+            const bytes=Buffer.from(body.content,'base64');if(bytes.length>4_000_000||!bytes.length)throw new Error('Invalid file');
+            const text=await extractProjectDocument(body.name,bytes);
+            json(res,200,JSON.stringify({id:store.addExtractedText(match[1],body.name,text,bytes)}));
           }else if(match&&!match[2])json(res,200,JSON.stringify({ok:store.update(match[1],String(body.title??''),String(body.purpose??''))}));
           else if(match&&(match[2]==='archive'||match[2]==='restore'))json(res,200,JSON.stringify({ok:store.setArchived(match[1],match[2]==='archive')}));
           else json(res,404,JSON.stringify({error:'Unknown project action.'}));
         }else json(res,405,JSON.stringify({error:'Method not supported.'}));
-      }catch{json(res,400,JSON.stringify({error:'Project request could not be completed.'}));}finally{store.close();}
+      }catch(e){const message=e instanceof Error&&e.message==='Could not extract searchable text from this file.'?e.message:'Project request could not be completed.';json(res,400,JSON.stringify({error:message}));}finally{store.close();}
       return true;
     }
     if (path === '/api/identity') {

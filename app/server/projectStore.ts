@@ -13,6 +13,7 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY,title TEXT NOT NULL,purpose TEXT NOT NULL,created_at TEXT NOT NULL,archived_at TEXT);
       CREATE TABLE IF NOT EXISTS planner_links (task_id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id));
       CREATE TABLE IF NOT EXISTS project_sources (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),name TEXT NOT NULL,created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS project_files (source_id TEXT PRIMARY KEY REFERENCES project_sources(id),data BLOB NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS project_chunks USING fts5(source_id UNINDEXED,project_id UNINDEXED,chunk_no UNINDEXED,content);`);
   }
   close(){this.db.close();}
@@ -38,7 +39,7 @@ export class ProjectStore {
   }
   sources(projectId:string){return this.db.prepare('SELECT id,name,created_at AS createdAt FROM project_sources WHERE project_id=? ORDER BY created_at DESC').all(projectId);}
   /** Persist already-extracted text under a project. Upload and extraction are separate concerns. */
-  addExtractedText(projectId:string,name:string,text:string){
+  addExtractedText(projectId:string,name:string,text:string,original?:Buffer){
     if(!name.trim()||name.length>256||!text.trim()||text.length>2_000_000)throw new Error('Invalid source');
     const project=this.db.prepare('SELECT archived_at FROM projects WHERE id=?').get(projectId) as {archived_at:string|null}|undefined;
     if(!project||project.archived_at)throw new Error('Project unavailable');
@@ -46,11 +47,13 @@ export class ProjectStore {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('INSERT INTO project_sources(id,project_id,name,created_at) VALUES(?,?,?,?)').run(id,projectId,name,new Date().toISOString());
+      if(original)this.db.prepare('INSERT INTO project_files(source_id,data) VALUES(?,?)').run(id,original);
       const insert=this.db.prepare('INSERT INTO project_chunks(source_id,project_id,chunk_no,content) VALUES(?,?,?,?)');
       for(let start=0,index=0;start<text.length;start+=1600,index++)insert.run(id,projectId,index,text.slice(start,start+1800));
       this.db.exec('COMMIT');return id;
     } catch(e){this.db.exec('ROLLBACK');throw e;}
   }
+  file(projectId:string,sourceId:string){return this.db.prepare('SELECT s.name,f.data FROM project_sources s JOIN project_files f ON f.source_id=s.id WHERE s.project_id=? AND s.id=?').get(projectId,sourceId) as {name:string;data:Uint8Array}|undefined;}
   search(projectId:string,query:string){
     const words=query.match(/[\p{L}\p{N}]+/gu)?.slice(0,20)??[];
     if(!words.length)return [];
