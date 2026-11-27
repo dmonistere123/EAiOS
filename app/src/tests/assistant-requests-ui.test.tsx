@@ -7,7 +7,31 @@ const api=vi.hoisted(()=>({listAssistantRequests:vi.fn(),createAssistantRequest:
 vi.mock('../adapters',()=>({hermes:api}));
 const request:RequestView={id:'request-visible-1',text:'Original prompt',state:'running',revision:1,response:'partial answer',progress:'Using a tool',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
 beforeEach(()=>{vi.useFakeTimers();api.getSessionTranscript.mockResolvedValue([]);api.listAssistantRequests.mockResolvedValue([request]);api.createAssistantRequest.mockResolvedValue({...request,id:'new-id',text:'second'});});
+
+it('starts a controlled empty selection fresh while leaving saved requests available', async () => {
+  const select = vi.fn();
+  const view = render(<AssistantRequests selection={null} onSelect={select} />);
+  await act(async () => {});
+  expect(screen.queryByText('Original prompt')).not.toBeInTheDocument();
+  expect(screen.getByText('Ask a question to start this conversation.')).toBeInTheDocument();
+  expect(select).not.toHaveBeenCalled();
+  view.rerender(<AssistantRequests selection={{ id: request.conversationId!, title: 'Earlier conversation' }} onSelect={select} />);
+  await act(async () => {});
+  expect(screen.getByText('Original prompt')).toBeInTheDocument();
+});
 afterEach(()=>{vi.useRealTimers();vi.clearAllMocks();vi.unstubAllGlobals();});
+it('resizes the conversation with the keyboard and snaps back without losing the draft', async () => {
+  api.listAssistantRequests.mockResolvedValue([]);
+  render(<AssistantRequests selection={null} />); await act(async () => {});
+  const messages = screen.getByLabelText('Conversation messages');
+  Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 300 });
+  fireEvent.change(screen.getByRole('textbox', { name: 'New prompt for Ally' }), { target: { value: 'Keep this draft' } });
+  fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize conversation' }), { key: 'ArrowDown' });
+  expect(messages).toHaveStyle({ height: '340px' });
+  fireEvent.click(screen.getByRole('button', { name: 'Snap Back' }));
+  expect(messages.style.height).toBe('');
+  expect(screen.getByRole('textbox', { name: 'New prompt for Ally' })).toHaveValue('Keep this draft');
+});
 it('shows pending work after refresh, retains it offline, and renders late response and artifacts',async()=>{
   const view=render(<AssistantRequests/>);await act(async()=>{});expect(screen.getByText('Original prompt')).toBeInTheDocument();expect(screen.getByText('partial answer')).toBeInTheDocument();
   api.listAssistantRequests.mockRejectedValue(new Error('offline'));await act(async()=>{await vi.advanceTimersByTimeAsync(2000);});expect(screen.getByText(/Connection lost/)).toBeInTheDocument();expect(screen.getByText('partial answer')).toBeInTheDocument();

@@ -94,10 +94,7 @@ export default function Assistant() {
   useEffect(() => { const timer = setTimeout(() => setSearchQuery(conversationQuery.trim()), 300); return () => clearTimeout(timer); }, [conversationQuery]);
   const [sessions, setSessions] = useState<AssistantSessionRef[]>([]);
   const [requestRows, setRequestRows] = useState<RequestView[]>([]);
-  const [selectedConversation, setSelectedConversation] = useState<AssistantConversation | null>(() => {
-    if(insightBrief)return null;
-    try { const stored = JSON.parse(localStorage.getItem('eaios.assistant.selectedConversation') ?? 'null'); return stored && typeof stored.id === 'string' && typeof stored.title === 'string' && !(stored.source === 'telegram' && !stored.id.startsWith('telegram-day:')) ? stored : null; } catch { return null; }
-  });
+  const [selectedConversation, setSelectedConversation] = useState<AssistantConversation | null>(null);
   const selectConversation = useCallback((value: AssistantConversation | null) => {
     setSelectedConversation(value);
     if (value) localStorage.setItem('eaios.assistant.selectedConversation', JSON.stringify(value));

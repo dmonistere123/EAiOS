@@ -20,9 +20,12 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
   const [historyLoading, setHistoryLoading] = useState(false);
   const [baselineIds, setBaselineIds] = useState<Set<string>>(new Set());
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
-  const initialized = useRef(!!selection || !!initialPrompt);
+  // A controlled null selection is an intentional new conversation.
+  const initialized = useRef(selection !== undefined || !!initialPrompt);
   const following = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [conversationHeight, setConversationHeight] = useState<number | null>(null);
+  const resizeStart = useRef<{ y: number; height: number } | null>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const [openChunk, setOpenChunk] = useState<string | null>(null);
   const [rows, setRows] = useState<RequestView[]>(() => hermes.cachedAssistantRequests?.() ?? []);
@@ -132,18 +135,19 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
     setSessionNotice('New conversation ready. Your earlier conversations are saved in the Conversations sidebar.');
     promptRef.current?.focus();
   }
-  return <section aria-label="Assistant requests" className="flex min-h-0 flex-1 flex-col gap-4">
+  return <section aria-label="Assistant requests" className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold">{conversation?.title || `Conversation with ${AGENT_NAME}`}</h2>
       <div className="flex flex-wrap gap-2">
 
+        <button type="button" onClick={() => setConversationHeight(null)} title="Restore the normal conversation size" className="rounded-lg border border-edge px-3 py-2 text-sm text-ink hover:bg-canvas-overlay focus-visible:outline-2 focus-visible:outline-signal">Snap Back</button>
         <button type="button" onClick={newSession} disabled={submitting || loadingFiles} title="Start a separate conversation. Earlier conversations and running work remain saved." className="rounded-lg border border-signal/50 bg-signal/10 px-3 py-2 text-sm font-semibold text-ink hover:bg-signal/20 focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50">New Session</button>
       </div>
     </div>
     {sessionNotice && <p role="status" className="text-xs text-ink-dim">{sessionNotice}</p>}
     <p className="text-xs text-ink-dim">Choose a saved conversation to continue it, or start a New Session.</p>
     {connection && <p role="status" className="text-sm text-warn">{connection}</p>}
-    <div ref={scrollRef} aria-label="Conversation messages" onScroll={() => { const el = scrollRef.current; if (el) { const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; following.current = near; setAwayFromBottom(!near); } }} className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+    <div ref={scrollRef} aria-label="Conversation messages" onScroll={() => { const el = scrollRef.current; if (el) { const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; following.current = near; setAwayFromBottom(!near); } }} style={conversationHeight === null ? undefined : { height: conversationHeight, flex: 'none' }} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden [overflow-wrap:anywhere]">
       {historyLoading && <p role="status">Loading conversation…</p>}
       {historyError && <p role="alert" className="text-sm text-risk">{historyError}</p>}
       {history.filter(m => m.text.trim()).map(m => <div key={m.id} className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${m.role === 'you' ? 'ml-auto bg-signal/15' : 'bg-canvas-overlay'}`}>{m.text}</div>)}
@@ -168,10 +172,17 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
         }}>{row.cancelRequested ? 'Waiting for cancellation' : 'Cancel this request'}</button>}
       </article>)}
     </div>
+    <div role="separator" aria-label="Resize conversation" aria-orientation="horizontal" aria-valuemin={120} aria-valuemax={2000} aria-valuenow={Math.round(conversationHeight ?? scrollRef.current?.clientHeight ?? 120)} tabIndex={0}
+      title="Drag to resize the conversation, or use the up and down arrow keys"
+      onPointerDown={e => { resizeStart.current = { y: e.clientY, height: scrollRef.current?.clientHeight ?? 120 }; e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={e => { if (resizeStart.current) setConversationHeight(Math.max(120, Math.min(2000, resizeStart.current.height + e.clientY - resizeStart.current.y))); }}
+      onPointerUp={() => { resizeStart.current = null; }} onPointerCancel={() => { resizeStart.current = null; }}
+      onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setConversationHeight(Math.max(120, Math.min(2000, (conversationHeight ?? scrollRef.current?.clientHeight ?? 120) + (e.key === 'ArrowDown' ? 40 : -40)))); } }}
+      className="-my-2 flex h-5 shrink-0 touch-none cursor-row-resize items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-signal"><span aria-hidden="true" className="h-1 w-16 rounded-full bg-edge" /></div>
     {awayFromBottom && <button type="button" onClick={scrollToLatest} className="self-center rounded-full border border-edge px-4 py-2 text-xs text-signal">Jump to latest</button>}
     <LiveVoice conversation={conversation} history={[...history,...visibleRows.flatMap(row => [{id:row.id+'-user',role:'you' as const,text:row.text,at:row.createdAt},...(row.response?[{id:row.id+'-reply',role:'ally' as const,text:row.response,at:row.updatedAt}]:[])])]} disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || attachments.length > 0} onStart={() => { initialized.current=true; voice.cancelListening(false);voice.stopSpeaking(); }} onAccepted={row => { setRows(current => [...current.filter(r=>r.id!==row.id),row]);setPendingRequestId(row.id);initialized.current=true; }} />
     <form onSubmit={e => { e.preventDefault(); void send(); }} className="space-y-2">
-      <textarea ref={promptRef} aria-label={`New prompt for ${AGENT_NAME}`} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { voice.cancelListening(); return; } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder={conversation ? "Ask a follow-up…" : "Ask a question…"} className="w-full rounded-lg border border-edge bg-canvas p-3 text-sm" rows={3} />
+      <textarea ref={promptRef} aria-label={`New prompt for ${AGENT_NAME}`} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { voice.cancelListening(); return; } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder={conversation ? "Ask a follow-up…" : "Ask a question…"} className="w-full rounded-lg border border-edge bg-canvas p-3 text-sm [overflow-wrap:anywhere]" rows={3} />
       <div className="flex flex-wrap items-center gap-3">
         <input ref={inputRef} aria-label="Attach handoff or files" type="file" multiple className="hidden" disabled={loadingFiles || submitting} onChange={e => { void upload(e.target.files); e.target.value = ''; }} />
         <button type="button" aria-label="Attach files" title="Attach handoff.md or other files (up to 10 files, 2 MB each)" disabled={loadingFiles || submitting} onClick={() => inputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-edge bg-canvas px-3 py-2 text-sm text-ink hover:border-signal/50 hover:bg-canvas-overlay focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50">
