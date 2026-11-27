@@ -1,0 +1,54 @@
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** Local project metadata. Files and retrieval are deliberately not exposed here. */
+export class ProjectStore {
+  private db: DatabaseSync;
+  constructor(root: string) {
+    const dir=join(root,'projects'); mkdirSync(dir,{recursive:true,mode:0o700});
+    const file=join(dir,'projects.sqlite'); this.db=new DatabaseSync(file); chmodSync(file,0o600);
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+      CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY,title TEXT NOT NULL,purpose TEXT NOT NULL,created_at TEXT NOT NULL,archived_at TEXT);
+      CREATE TABLE IF NOT EXISTS planner_links (task_id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id));
+      CREATE TABLE IF NOT EXISTS project_sources (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),name TEXT NOT NULL,created_at TEXT NOT NULL);
+      CREATE VIRTUAL TABLE IF NOT EXISTS project_chunks USING fts5(source_id UNINDEXED,project_id UNINDEXED,chunk_no UNINDEXED,content);`);
+  }
+  close(){this.db.close();}
+  list(includeArchived=false){return this.db.prepare(`SELECT p.id,p.title,p.purpose,p.created_at AS createdAt,p.archived_at AS archivedAt,l.task_id AS taskId FROM projects p LEFT JOIN planner_links l ON l.project_id=p.id ${includeArchived?'':'WHERE p.archived_at IS NULL'} ORDER BY p.created_at DESC,p.rowid DESC`).all();}
+  create(input:{title:string;purpose?:string;taskId?:string}) {
+    const title=typeof input.title==='string'?input.title.trim():'';
+    const purpose=typeof input.purpose==='string'?input.purpose.trim():'';
+    if(!title||title.length>180||purpose.length>8000||input.taskId!==undefined&&!/^[a-zA-Z0-9_-]{1,128}$/.test(input.taskId))throw new Error('Invalid project details');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if(input.taskId){const existing=this.db.prepare('SELECT project_id FROM planner_links WHERE task_id=?').get(input.taskId) as {project_id:string}|undefined;if(existing){this.db.exec('COMMIT');return {id:existing.project_id,created:false};}}
+      const id=randomUUID(),createdAt=new Date().toISOString();
+      this.db.prepare('INSERT INTO projects(id,title,purpose,created_at) VALUES(?,?,?,?)').run(id,title,purpose,createdAt);
+      if(input.taskId)this.db.prepare('INSERT INTO planner_links(task_id,project_id) VALUES(?,?)').run(input.taskId,id);
+      this.db.exec('COMMIT'); return {id,created:true};
+    } catch(e){this.db.exec('ROLLBACK');throw e;}
+  }
+  setArchived(id:string,archived:boolean){return Number(this.db.prepare('UPDATE projects SET archived_at=? WHERE id=?').run(archived?new Date().toISOString():null,id).changes)>0;}
+  /** Persist already-extracted text under a project. Upload and extraction are separate concerns. */
+  addExtractedText(projectId:string,name:string,text:string){
+    if(!name.trim()||name.length>256||!text.trim()||text.length>2_000_000)throw new Error('Invalid source');
+    const project=this.db.prepare('SELECT archived_at FROM projects WHERE id=?').get(projectId) as {archived_at:string|null}|undefined;
+    if(!project||project.archived_at)throw new Error('Project unavailable');
+    const id=randomUUID();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('INSERT INTO project_sources(id,project_id,name,created_at) VALUES(?,?,?,?)').run(id,projectId,name,new Date().toISOString());
+      const insert=this.db.prepare('INSERT INTO project_chunks(source_id,project_id,chunk_no,content) VALUES(?,?,?,?)');
+      for(let start=0,index=0;start<text.length;start+=1600,index++)insert.run(id,projectId,index,text.slice(start,start+1800));
+      this.db.exec('COMMIT');return id;
+    } catch(e){this.db.exec('ROLLBACK');throw e;}
+  }
+  search(projectId:string,query:string){
+    const words=query.match(/[\p{L}\p{N}]+/gu)?.slice(0,20)??[];
+    if(!words.length)return [];
+    const match=words.map(word=>`"${word}"`).join(' OR ');
+    return this.db.prepare(`SELECT s.id AS sourceId,s.name,c.chunk_no AS chunkNo,c.content FROM project_chunks c JOIN project_sources s ON s.id=c.source_id AND s.project_id=c.project_id JOIN projects p ON p.id=s.project_id WHERE project_chunks MATCH ? AND c.project_id=? AND p.archived_at IS NULL ORDER BY bm25(project_chunks) LIMIT 8`).all(match,projectId);
+  }
+}

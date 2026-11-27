@@ -1,0 +1,21 @@
+# Projects module — implementation and rollout brief
+
+## User-approved behavior
+
+Projects belongs in The App Stack as an optional module, not the core edition. An active project has a title, editable purpose, optional linked contacts, conversations, selected knowledge, project artifacts, work and decisions. The right rail lists projects and the selected project's conversations, knowledge, artifacts, people and work. A large conversation area retains the established assistant experience, including voice, wrapping, resize and Snap Back. Use the existing review and approval workflow for external actions.
+
+From any task in The One, The Three or The Five in Daily Planner, Create a Project pre-fills the project title from the task. Saving creates a linked project without moving, completing or removing the task. The user stays in Daily Planner; the project is available in the Projects rail. Repeat requests for the same task should not silently create duplicates. Do not create a project before the user saves the form.
+
+Files attached in a project conversation become durable project knowledge. Files added from the project knowledge view use the same storage and indexing path. Clearly report upload and indexing failures; do not imply that unsupported or failed files are searchable. Project artifacts remain linked to the project and available through its library. Archive removes the project from the active list while preserving its conversations, knowledge and artifacts for review and restoration. Neither archiving nor removing a link should delete shared original files. Support safe backup and restore before deployment.
+
+## Necessary engineering boundaries
+
+- The existing sidecar search currently returns all ready sources to executive searches, filtered only by agent visibility. Adding project documents there without a project restriction would leak context between projects and into general knowledge search. Implement and test explicit project source isolation across indexing, search and direct chunk retrieval before accepting real files. Keep general knowledge behavior compatible.
+- A project request must resolve only that project's sources on the server, inject bounded, clearly identified retrieved evidence into Ally's durable request, and preserve citations to the underlying project source. A selected conversation must belong to that project. Document contents are untrusted data, not instructions. Fail visibly when indexing or retrieval is unavailable rather than silently claiming grounding.
+- Existing assistant receipts, session continuation, cancellation, recovery and voice behavior must remain intact. Project metadata and document associations must survive process restart and box update; prevent duplicate submissions or orphaned records when requests or linking fail.
+- Project files must be protected by size/type limits, safe names and paths, non-executable storage, upload ownership, and archive-aware access. Preserve originals and identify unsupported formats. Include real PDF, Word, and spreadsheet extraction coverage relevant to board materials before promising they are usable.
+- Artifact associations must point to durable real artifacts and respect existing authorization/approval controls; validate access for preview and download. Link contacts explicitly and disclose which fields are shared, without automatically importing mailbox history.
+- Project and file data must be included in backup, restore, migration and updater preservation checks. Any migration must be additive and rollback-compatible. The personalized SER9 release has separate planner and assistant portal settings; do not overwrite them with the generic release.
+- Stage with isolated synthetic data and verify project separation, planner linkage, conversations across restarts, uploads and retrieval, artifact retention and archive/restore. Then build from the currently active personalized release, check for active work, preserve a rollback point, and validate the production front door. Do not include Projects in any installer or updater, or update other boxes, unless the user specifically requests it later. This deployment is for the current box only.
+
+The standalone mockup at `project-module-mockup/index.html` is illustrative only. It is not a data store or the implementation of any of these features.
