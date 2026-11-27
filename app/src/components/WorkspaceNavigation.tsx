@@ -14,6 +14,7 @@ export const NAV_GROUPS = [
     { to: '/artifacts', label: 'Artifacts', icon: '▤', module: 'artifacts' },
   ] },
   { id: 'apps', label: 'The App Stack', icon: '▧', items: [
+    { to: '/projects', label: 'Projects', icon: '▧', module: 'projects' },
     { to: '/dcr', label: 'DCR', icon: '◈', module: 'dcr' },
     { to: '/erm', label: 'E-CRM', icon: '◉', module: 'erm' },
     { to: '/travel', label: 'Travel', icon: '✈', module: 'travel' },

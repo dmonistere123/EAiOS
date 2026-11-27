@@ -1,3 +1,4 @@
+import { projects } from '../adapters/projects';
 import { AGENT_NAME } from '../config';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -50,7 +51,8 @@ function DelegateForm({title,files,submit,cancel}:{title:string;files:DayPlan['f
   <div className="flex gap-2"><button className={primary}>Create preview handoff</button><button type="button" className={button} onClick={cancel}>Cancel</button></div>
  </form>;
 }
-function TaskRow({t,tasks,files,work,send,reload,fail}:{t:Task;tasks:Task[];files:DayPlan['files'][string];work?:PreviewDelegation;send:Command;reload:()=>void;fail:(e:unknown)=>void}){
+function TaskRow({t,tasks,files,work,send,reload,fail,projectsEnabled}:{t:Task;tasks:Task[];files:DayPlan['files'][string];work?:PreviewDelegation;send:Command;reload:()=>void;fail:(e:unknown)=>void;projectsEnabled:boolean}){
+ const [projectOpen,setProjectOpen]=useState(false),[projectTitle,setProjectTitle]=useState(t.title),[projectNotice,setProjectNotice]=useState(''),[projectBusy,setProjectBusy]=useState(false);
  const [mode,setMode]=useState<Edit|null>(null),[title,setTitle]=useState(t.title),[detail,setDetail]=useState(t.detail),[due,setDue]=useState(t.due);
  const [to,setTo]=useState(t.day),[ln,setLane]=useState<Lane>(t.lane),[replacement,setReplacement]=useState('');
  const [completion,setCompletion]=useState<string|null>(null);
@@ -78,6 +80,7 @@ function TaskRow({t,tasks,files,work,send,reload,fail}:{t:Task;tasks:Task[];file
     {!!files?.length&&<ul className="my-2 space-y-1">{files.map(f=><li key={f.id}><a className="text-xs text-signal" href={planner.attachment(f.id)} download={f.name}>{f.name} ({Math.ceil(f.size/1024)} KB)</a></li>)}</ul>}
    </div>
   </div>
+  {projectsEnabled&&t.lane!=='backlog'&&<div className="ml-6 mt-2"><button className={button} onClick={()=>{setProjectTitle(t.title);setProjectOpen(true);}}>Create a Project</button>{projectNotice&&<p role="status" className="text-xs text-signal">{projectNotice}</p>}{projectOpen&&<form className="mt-2 grid gap-2 rounded-lg border border-edge p-3" onSubmit={async e=>{e.preventDefault();setProjectBusy(true);try{const result=await projects.create(projectTitle,t.detail,t.id);setProjectNotice(result.created?'Project created. This task remains in Daily Planner.':'This task is already linked to a project.');setProjectOpen(false);}catch(error){fail(error);}finally{setProjectBusy(false);}}}><label className="text-xs">Project title<input className={input} value={projectTitle} maxLength={180} required onChange={e=>setProjectTitle(e.target.value)}/></label><p className="text-xs text-ink-dim">This task stays in Daily Planner and will be linked to the project.</p><div className="flex gap-2"><button className={primary} disabled={projectBusy}>Save project</button><button type="button" className={button} onClick={()=>setProjectOpen(false)}>Cancel</button></div></form>}</div>}
   {completion!==null&&<form aria-label="Complete task" className="ml-6 mt-2 grid gap-2 rounded-lg border border-edge p-3" onSubmit={async e=>{
    e.preventDefault();if(await act(completion?{op:'follow',day:completion,lane:'backlog'}:{op:'state',state:'done'}))setCompletion(null);
   }}>
@@ -204,7 +207,7 @@ const viewNames={day:'Day plan',upcoming:'Upcoming',history:'Past days',archive:
 type View=keyof typeof viewNames;
 type Crm={contactId:string;noteId:string;title:string};
 export default function DailyPlanner(){
- const {isNarrow=false}=useOutletContext<{isNarrow?:boolean}>()??{};
+ const {isNarrow=false,modules=[]}=useOutletContext<{isNarrow?:boolean;modules?:string[]}>()??{};
  const [params]=useSearchParams();
  const crmContact=params.get('contact'),crmNote=params.get('note');
  const [day,setDay]=useState(()=>validPlannerDate(params.get('on'))?params.get('on')!:localDay()),[view,setView]=useState<View>('day');
@@ -279,7 +282,7 @@ export default function DailyPlanner(){
     </section>
     <div className="grid grid-cols-1 gap-4" aria-label="Task lanes">{lanes.map(l=>{
      const tasks=plan.tasks.filter(t=>t.lane===l);
-     return <section key={l} className={card+(l==='one'?' border-signal/50 bg-signal/5':'')}><h2 className={l==='one'?'text-lg font-semibold text-signal':'text-base font-semibold'}>{laneLabels[l]}</h2><p className="text-xs text-ink-dim">{tasks.length?tasks.filter(t=>t.state==='done').length+' of '+tasks.length+' done':l==='one'?'Choose your most important result.':'No tasks here.'}</p><ul className="mt-2">{tasks.map(t=><TaskRow key={t.id} t={t} tasks={plan.tasks} files={plan.files[t.id]} work={plan.delegations[t.id]} send={send} reload={reload} fail={fail}/>)}</ul></section>;
+     return <section key={l} className={card+(l==='one'?' border-signal/50 bg-signal/5':'')}><h2 className={l==='one'?'text-lg font-semibold text-signal':'text-base font-semibold'}>{laneLabels[l]}</h2><p className="text-xs text-ink-dim">{tasks.length?tasks.filter(t=>t.state==='done').length+' of '+tasks.length+' done':l==='one'?'Choose your most important result.':'No tasks here.'}</p><ul className="mt-2">{tasks.map(t=><TaskRow key={t.id} t={t} tasks={plan.tasks} files={plan.files[t.id]} work={plan.delegations[t.id]} send={send} reload={reload} fail={fail} projectsEnabled={modules?.includes('projects')??false}/>)}</ul></section>;
     })}</div>
     <TimestampedNotes key={day} day={day} entries={plan.journal.entries} send={send}/>
     {!!plan.previouslyPlaced.length&&<section className={card}><h2 className="font-semibold">Previously planned here</h2><ul className="mt-2 space-y-1">{plan.previouslyPlaced.map(t=><li key={t.id} className="text-xs">{t.title} · {laneLabels[t.lane]} · moved to a different day</li>)}</ul></section>}

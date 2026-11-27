@@ -1,4 +1,5 @@
 import Dcr from '../pages/Dcr';
+import Projects from '../pages/Projects';
 import ERM from '../pages/ERM';
 import Ticker from '../pages/Ticker';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
@@ -27,6 +28,7 @@ export const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       {path:'dcr',element:<Dcr/>},
+      {path:'projects',element:<Projects/>},
       { index: true, element: <Navigate to="/today" replace /> },
       { path: 'today', element: <Today /> },
       { path: 'daily-planner', element: <DailyPlanner /> },

@@ -16,6 +16,7 @@ export class ProjectStore {
       CREATE VIRTUAL TABLE IF NOT EXISTS project_chunks USING fts5(source_id UNINDEXED,project_id UNINDEXED,chunk_no UNINDEXED,content);`);
   }
   close(){this.db.close();}
+  get(id:string){return this.list(true).find(p=>p.id===id);}
   list(includeArchived=false){return this.db.prepare(`SELECT p.id,p.title,p.purpose,p.created_at AS createdAt,p.archived_at AS archivedAt,l.task_id AS taskId FROM projects p LEFT JOIN planner_links l ON l.project_id=p.id ${includeArchived?'':'WHERE p.archived_at IS NULL'} ORDER BY p.created_at DESC,p.rowid DESC`).all();}
   create(input:{title:string;purpose?:string;taskId?:string}) {
     const title=typeof input.title==='string'?input.title.trim():'';
@@ -31,6 +32,11 @@ export class ProjectStore {
     } catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   setArchived(id:string,archived:boolean){return Number(this.db.prepare('UPDATE projects SET archived_at=? WHERE id=?').run(archived?new Date().toISOString():null,id).changes)>0;}
+  update(id:string,title:string,purpose:string){
+    if(typeof title!=='string'||!title.trim()||title.length>180||typeof purpose!=='string'||purpose.length>8000)throw new Error('Invalid project details');
+    return Number(this.db.prepare('UPDATE projects SET title=?,purpose=? WHERE id=? AND archived_at IS NULL').run(title.trim(),purpose.trim(),id).changes)>0;
+  }
+  sources(projectId:string){return this.db.prepare('SELECT id,name,created_at AS createdAt FROM project_sources WHERE project_id=? ORDER BY created_at DESC').all(projectId);}
   /** Persist already-extracted text under a project. Upload and extraction are separate concerns. */
   addExtractedText(projectId:string,name:string,text:string){
     if(!name.trim()||name.length>256||!text.trim()||text.length>2_000_000)throw new Error('Invalid source');

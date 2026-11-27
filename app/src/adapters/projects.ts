@@ -1,0 +1,3 @@
+export interface Project {id:string;title:string;purpose:string;createdAt:string;archivedAt:string|null;taskId:string|null}
+async function call<T>(path:string,body?:unknown):Promise<T>{const r=await fetch('/api/projects'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json().catch(()=>({error:'Projects is unavailable.'}));if(!r.ok)throw new Error(data.error??'Projects is unavailable.');return data;}
+export const projects={list:(archived=false)=>call<Project[]>(archived?'?archived=1':''),create:(title:string,purpose:string,taskId?:string)=>call<{id:string;created:boolean}>('',{title,purpose,...(taskId?{taskId}:{})})};
