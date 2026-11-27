@@ -9,7 +9,7 @@ import type { AssistantConversation, RequestView } from '../domain/assistantRequ
 import type { ChatMessage } from '../domain/types';
 import type { AssistantAttachment } from '../adapters/interfaces';
 const done = (r: RequestView) => ['completed', 'recovered', 'cancelled', 'interrupted'].includes(r.state);
-export function AssistantRequests({ selection, onSelect, onRows, initialPrompt = '' }: { initialPrompt?: string; selection?: AssistantConversation | null; onSelect?: (value: AssistantConversation | null) => void; onRows?: (rows: RequestView[]) => void } = {}) {
+export function AssistantRequests({ adapter = hermes, attachFiles, onSaveResponse, selection, onSelect, onRows, initialPrompt = '' }: { adapter?: Partial<Pick<typeof hermes,'cachedAssistantRequests'|'listAssistantRequests'|'createAssistantRequest'|'cancelAssistantRequest'|'getSessionTranscript'>>; attachFiles?: (files:File[])=>Promise<AssistantAttachment[]>; onSaveResponse?:(row:RequestView)=>Promise<void>; initialPrompt?: string; selection?: AssistantConversation | null; onSelect?: (value: AssistantConversation | null) => void; onRows?: (rows: RequestView[]) => void } = {}) {
   const [localSelection, setLocalSelection] = useState<AssistantConversation | null>(null);
   const conversation = selection === undefined ? localSelection : selection;
   const selectionKey = `${conversation?.profile ?? ''}:${conversation?.id ?? ''}`;
@@ -28,7 +28,7 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
   const resizeStart = useRef<{ y: number; height: number } | null>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const [openChunk, setOpenChunk] = useState<string | null>(null);
-  const [rows, setRows] = useState<RequestView[]>(() => hermes.cachedAssistantRequests?.() ?? []);
+  const [rows, setRows] = useState<RequestView[]>(() => adapter.cachedAssistantRequests?.() ?? []);
   const [draft, setDraft] = useState(initialPrompt);
   const draftSelectionRef=useRef(selectionKey);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,7 +45,7 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
   useEffect(() => {
     let active = true; let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      try { const result = await hermes.listAssistantRequests!(); if (active) { setRows(result); setConnection(''); } }
+      try { const result = await adapter.listAssistantRequests!(); if (active) { setRows(result); setConnection(''); } }
       catch { if (active) setConnection('Connection lost — checking status. Accepted work may still be running.'); }
       finally { if (active) { setNow(Date.now()); timer = setTimeout(poll, 2000); } }
     };
@@ -59,7 +59,7 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
     submittingRef.current = true; setSubmitting(true); setError('');
     try {
       following.current = true; setAwayFromBottom(false);
-      const row = await hermes.createAssistantRequest!(text.trim(), attachments, conversation ? { id: conversation.id, profile: conversation.profile } : undefined);
+      const row = await adapter.createAssistantRequest!(text.trim(), attachments, conversation ? { id: conversation.id, profile: conversation.profile } : undefined);
       setRows(current => [...current.filter(r => r.id !== row.id), row]);
       if (selectionKeyRef.current === sentFrom) {
         setPendingRequestId(row.id); initialized.current = true; setDraft(''); setAttachments([]);
@@ -73,6 +73,7 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
     setLoadingFiles(true); setError('');
     try {
       const selected = [...files];
+      if(attachFiles){const added=await attachFiles(selected);if(selectionKeyRef.current===uploadedFrom)setAttachments(current=>[...current,...added]);return;}
       if (selected.length + attachments.length > 10 || selected.some(f => f.size > 2000000)) throw new Error('Use up to 10 files, no more than 2 MB each.');
       const added = await Promise.all(selected.map(async f => {
         const textish = /^(text\/|application\/(json|csv|pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)|message\/rfc822)/;
@@ -101,10 +102,10 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
     following.current = true; setAwayFromBottom(false); setHistory([]); setHistoryError('');
     if(draftSelectionRef.current!==selectionKey)setDraft(''); draftSelectionRef.current=selectionKey; setAttachments([]); setPendingRequestId(null); setSessionNotice(''); setError('');
     voice.cancelListening(false); voice.stopSpeaking();
-    if (!conversation || !hermes.getSessionTranscript) { setBaselineIds(new Set()); setHistoryLoading(false); return; }
+    if (!conversation || !adapter.getSessionTranscript) { setBaselineIds(new Set()); setHistoryLoading(false); return; }
     const snapshot = rowsRef.current.filter(r => (r.conversationId ?? r.storedSessionId) === conversation.id);
     setHistoryLoading(true);
-    void hermes.getSessionTranscript(conversation.profile, conversation.id).then(messages => {
+    void adapter.getSessionTranscript(conversation.profile, conversation.id).then(messages => {
       if (cancelled) return;
       // Live receipt cards own incomplete turns; don't duplicate their user text
       // or partial answer from the read-only history snapshot.
@@ -164,11 +165,13 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
         <div role="status" className="my-2 text-xs text-ink-dim">{row.progress}{!done(row) && ` · ${Math.max(0, Math.floor((now - Date.parse(row.createdAt)) / 1000))}s elapsed`}</div>
 
         {row.response && <><p className="mt-3 whitespace-pre-wrap text-sm">{row.response}</p><CitationChips text={row.response} onOpen={setOpenChunk}/>{voice.playbackSupported && <button type="button" aria-label="Read response aloud" className="mt-2 text-xs text-signal" onClick={() => voice.speaking ? voice.stopSpeaking() : voice.speak(row.response)}>{voice.speaking ? 'Stop reading' : 'Read aloud'}</button>}</>}
+        {!!row.projectSources?.length && <details className="mt-2 text-xs text-ink-dim"><summary>Project sources provided to Ally ({row.projectSources.length})</summary>{row.projectSources.map((source,i)=><div className="mt-2" key={source.sourceId+':'+source.chunkNo}><a className="text-signal" href={'/api/projects/'+row.projectId+'/sources/'+source.sourceId+'/file'}>[{i+1}] {source.name} · excerpt {source.chunkNo+1}</a><p className="whitespace-pre-wrap">{source.content}</p></div>)}</details>}
+        {onSaveResponse && row.response && done(row) && <button className="mt-2 text-xs text-signal" type="button" onClick={()=>void onSaveResponse(row).catch(()=>setError('Could not save response to the project library.'))}>Save response to project library</button>}
         {row.error && <p className="mt-2 text-xs text-warn">{row.error}</p>}
         {!!row.taskIds?.length && <p className="mt-2 text-xs">Linked tasks: {row.taskIds.join(', ')}</p>}
         {!!row.artifacts?.length && <ul className="mt-2 space-y-1">{row.artifacts.map(a => <li key={a.id}><a href={a.url} target="_blank" rel="noreferrer" className="text-sm text-signal underline">{a.name}</a></li>)}</ul>}
         {!done(row) && <button type="button" disabled={row.cancelRequested} className="mt-2 text-xs text-risk disabled:opacity-50" onClick={() => {
-          void hermes.cancelAssistantRequest!(row.id).then(updated => setRows(current => current.map(r => r.id === row.id ? updated : r))).catch(() => setError('Cancellation not confirmed. Work may still be running.'));
+          void adapter.cancelAssistantRequest!(row.id).then(updated => setRows(current => current.map(r => r.id === row.id ? updated : r))).catch(() => setError('Cancellation not confirmed. Work may still be running.'));
         }}>{row.cancelRequested ? 'Waiting for cancellation' : 'Cancel this request'}</button>}
       </article>)}
     </div>
@@ -180,7 +183,7 @@ export function AssistantRequests({ selection, onSelect, onRows, initialPrompt =
       onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setConversationHeight(Math.max(120, Math.min(2000, (conversationHeight ?? scrollRef.current?.clientHeight ?? 120) + (e.key === 'ArrowDown' ? 40 : -40)))); } }}
       className="-my-2 flex h-5 shrink-0 touch-none cursor-row-resize items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-signal"><span aria-hidden="true" className="h-1 w-16 rounded-full bg-edge" /></div>
     {awayFromBottom && <button type="button" onClick={scrollToLatest} className="self-center rounded-full border border-edge px-4 py-2 text-xs text-signal">Jump to latest</button>}
-    <LiveVoice conversation={conversation} history={[...history,...visibleRows.flatMap(row => [{id:row.id+'-user',role:'you' as const,text:row.text,at:row.createdAt},...(row.response?[{id:row.id+'-reply',role:'ally' as const,text:row.response,at:row.updatedAt}]:[])])]} disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || attachments.length > 0} onStart={() => { initialized.current=true; voice.cancelListening(false);voice.stopSpeaking(); }} onAccepted={row => { setRows(current => [...current.filter(r=>r.id!==row.id),row]);setPendingRequestId(row.id);initialized.current=true; }} />
+    <LiveVoice adapter={adapter} conversation={conversation} history={[...history,...visibleRows.flatMap(row => [{id:row.id+'-user',role:'you' as const,text:row.text,at:row.createdAt},...(row.response?[{id:row.id+'-reply',role:'ally' as const,text:row.response,at:row.updatedAt}]:[])])]} disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || attachments.length > 0} onStart={() => { initialized.current=true; voice.cancelListening(false);voice.stopSpeaking(); }} onAccepted={row => { setRows(current => [...current.filter(r=>r.id!==row.id),row]);setPendingRequestId(row.id);initialized.current=true; }} />
     <form onSubmit={e => { e.preventDefault(); void send(); }} className="space-y-2">
       <textarea ref={promptRef} aria-label={`New prompt for ${AGENT_NAME}`} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { voice.cancelListening(); return; } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder={conversation ? "Ask a follow-up…" : "Ask a question…"} className="w-full rounded-lg border border-edge bg-canvas p-3 text-sm [overflow-wrap:anywhere]" rows={3} />
       <div className="flex flex-wrap items-center gap-3">

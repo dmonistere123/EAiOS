@@ -3,3 +3,26 @@ async function call<T>(path:string,body?:unknown):Promise<T>{const r=await fetch
 export interface ProjectSource {id:string;name:string;createdAt:string}
 export interface ProjectMatch {sourceId:string;name:string;chunkNo:number;content:string}
 export const projects={sources:(id:string)=>call<ProjectSource[]>('/'+id+'/sources'),search:(id:string,q:string)=>call<ProjectMatch[]>('/'+id+'/search?'+new URLSearchParams({q})),upload:async(id:string,file:File)=>{if(file.size>4_000_000||!file.size)throw new Error('Choose a file smaller than 4 MB.');const content=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]??'');reader.onerror=()=>reject(new Error('Could not read file.'));reader.readAsDataURL(file);});return call<{id:string}>('/'+id+'/sources',{name:file.name,content});},fileUrl:(id:string,source:string)=>'/api/projects/'+id+'/sources/'+source+'/file',list:(archived=false)=>call<Project[]>(archived?'?archived=1':''),create:(title:string,purpose:string,taskId?:string)=>call<{id:string;created:boolean}>('',{title,purpose,...(taskId?{taskId}:{})})};
+
+import {AssistantRequestClient} from './live/AssistantRequestClient';
+import type {AssistantAttachment,HermesAdapter} from './interfaces';
+export interface ProjectContact {id:string;name:string;company:string;title:string}
+export const projectDetails={
+ archive:(id:string,archived:boolean)=>call('/'+id+'/'+(archived?'archive':'restore'),{}),
+ update:(id:string,title:string,purpose:string)=>call('/'+id,{title,purpose}),
+ artifacts:(id:string)=>call<ProjectSource[]>('/'+id+'/artifacts'),
+ saveResponse:(id:string,requestId:string)=>call('/'+id+'/artifacts',{requestId}),
+ contacts:(id:string)=>call<ProjectContact[]>('/'+id+'/contacts'),
+ findContacts:(q:string)=>call<ProjectContact[]>('/contact-search?'+new URLSearchParams({q})),
+ linkContact:(id:string,contactId:string,remove=false)=>call('/'+id+'/contacts',{contactId,remove}),
+};
+export function projectChat(id:string):Pick<HermesAdapter,'cachedAssistantRequests'|'listAssistantRequests'|'createAssistantRequest'|'cancelAssistantRequest'>{
+ const client=new AssistantRequestClient('/api/projects/'+id+'/requests','eaios.project.'+id+'.receipts');
+ return {cachedAssistantRequests:()=>client.cached(),listAssistantRequests:()=>client.list(),createAssistantRequest:(text,attachments,conversation)=>client.create(text,attachments,conversation),cancelAssistantRequest:key=>client.cancel(key)};
+}
+export async function attachProjectFiles(id:string,files:File[]):Promise<AssistantAttachment[]>{
+ if(files.length>10)throw new Error('Choose up to ten documents.');
+ const result:AssistantAttachment[]=[];
+ for(const file of files){const source=await projects.upload(id,file);result.push({name:file.name,mimeType:'application/x-project-source',encoding:'text',content:source.id});}
+ return result;
+}

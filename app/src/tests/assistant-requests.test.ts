@@ -141,3 +141,21 @@ describe('durable Assistant requests', () => {
     expect(requestArtifacts(r,['origin']).artifacts.map(a=>a.id)).toEqual(['att-1']);
   });
 });
+
+describe('project request persistence',()=>{
+ it('keeps project evidence and history scoped through restart and never repeats a prompt',async()=>{
+  const g=new FakeGateway(),r=root(),m=manager(r,g);
+  const evidence=[{sourceId:'source-a',name:'Financials.xlsx',chunkNo:0,content:'Worksheet: Budget; B2: 250000'}];
+  m.accept(id(91),'What is the budget?',[],undefined,undefined,{id:'project-a',context:'Use only project A. Budget 250000',sources:evidence});
+  m.accept(id(92),'General chat');await vi.advanceTimersByTimeAsync(100);
+  expect(g.submissions[0].text).toContain('Use only project A. Budget 250000');
+  expect(g.submissions[1].text).toBe('General chat');
+  expect(m.list().map(r=>r.id)).toEqual([id(92)]);expect(m.list('project-b')).toEqual([]);
+  expect(m.list('project-a')).toMatchObject([{id:id(91),projectSources:evidence,text:'What is the budget?'}]);
+  g.finish('session-1','The budget is 250000 [1].');g.finish('session-2','Hello');
+  m.close();managers.splice(managers.indexOf(m),1);await vi.advanceTimersByTimeAsync(1100);
+  const restored=manager(r,g);await vi.advanceTimersByTimeAsync(100);
+  expect(restored.list('project-a')).toMatchObject([{response:'The budget is 250000 [1].',projectSources:evidence}]);
+  expect(g.submissions).toHaveLength(2);
+ });
+});

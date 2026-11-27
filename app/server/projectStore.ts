@@ -1,9 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Local project metadata. Files and retrieval are deliberately not exposed here. */
+export interface ProjectRow {id:string;title:string;purpose:string;createdAt:string;archivedAt:string|null;taskId:string|null}
+export interface SourceMatch {sourceId:string;name:string;chunkNo:number;content:string}
+/** Project files, artifacts and indexed evidence stay in a single durable database. */
 export class ProjectStore {
   private db: DatabaseSync;
   constructor(root: string) {
@@ -14,11 +16,13 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS planner_links (task_id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id));
       CREATE TABLE IF NOT EXISTS project_sources (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),name TEXT NOT NULL,created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS project_files (source_id TEXT PRIMARY KEY REFERENCES project_sources(id),data BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),origin TEXT NOT NULL,name TEXT NOT NULL,data BLOB NOT NULL,created_at TEXT NOT NULL,UNIQUE(project_id,origin));
+      CREATE TABLE IF NOT EXISTS project_contacts (project_id TEXT NOT NULL REFERENCES projects(id),contact_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project_id,contact_id));
       CREATE VIRTUAL TABLE IF NOT EXISTS project_chunks USING fts5(source_id UNINDEXED,project_id UNINDEXED,chunk_no UNINDEXED,content);`);
   }
   close(){this.db.close();}
   get(id:string){return this.list(true).find(p=>p.id===id);}
-  list(includeArchived=false){return this.db.prepare(`SELECT p.id,p.title,p.purpose,p.created_at AS createdAt,p.archived_at AS archivedAt,l.task_id AS taskId FROM projects p LEFT JOIN planner_links l ON l.project_id=p.id ${includeArchived?'':'WHERE p.archived_at IS NULL'} ORDER BY p.created_at DESC,p.rowid DESC`).all();}
+  list(includeArchived=false){return this.db.prepare(`SELECT p.id,p.title,p.purpose,p.created_at AS createdAt,p.archived_at AS archivedAt,l.task_id AS taskId FROM projects p LEFT JOIN planner_links l ON l.project_id=p.id ${includeArchived?'':'WHERE p.archived_at IS NULL'} ORDER BY p.created_at DESC,p.rowid DESC`).all() as unknown as ProjectRow[];}
   create(input:{title:string;purpose?:string;taskId?:string}) {
     const title=typeof input.title==='string'?input.title.trim():'';
     const purpose=typeof input.purpose==='string'?input.purpose.trim():'';
@@ -43,6 +47,8 @@ export class ProjectStore {
     if(!name.trim()||name.length>256||!text.trim()||text.length>2_000_000)throw new Error('Invalid source');
     const project=this.db.prepare('SELECT archived_at FROM projects WHERE id=?').get(projectId) as {archived_at:string|null}|undefined;
     if(!project||project.archived_at)throw new Error('Project unavailable');
+    const digest=original?createHash('sha256').update(original).digest('hex'):null;
+    if(digest){const old=this.db.prepare('SELECT s.id,f.data FROM project_sources s JOIN project_files f ON f.source_id=s.id WHERE s.project_id=? AND s.name=?').all(projectId,name) as {id:string;data:Uint8Array}[];const found=old.find(r=>createHash('sha256').update(r.data).digest('hex')===digest);if(found)return found.id;}
     const id=randomUUID();
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -58,6 +64,22 @@ export class ProjectStore {
     const words=query.match(/[\p{L}\p{N}]+/gu)?.slice(0,20)??[];
     if(!words.length)return [];
     const match=words.map(word=>`"${word}"`).join(' OR ');
-    return this.db.prepare(`SELECT s.id AS sourceId,s.name,c.chunk_no AS chunkNo,c.content FROM project_chunks c JOIN project_sources s ON s.id=c.source_id AND s.project_id=c.project_id JOIN projects p ON p.id=s.project_id WHERE project_chunks MATCH ? AND c.project_id=? AND p.archived_at IS NULL ORDER BY bm25(project_chunks) LIMIT 8`).all(match,projectId);
+    return this.db.prepare(`SELECT s.id AS sourceId,s.name,c.chunk_no AS chunkNo,c.content FROM project_chunks c JOIN project_sources s ON s.id=c.source_id AND s.project_id=c.project_id JOIN projects p ON p.id=s.project_id WHERE project_chunks MATCH ? AND c.project_id=? AND p.archived_at IS NULL ORDER BY bm25(project_chunks) LIMIT 8`).all(match,projectId) as unknown as SourceMatch[];
   }
+  evidence(projectId:string,query:string,sourceIds:string[]=[]){
+    const direct=sourceIds.flatMap(id=>this.db.prepare('SELECT s.id AS sourceId,s.name,c.chunk_no AS chunkNo,c.content FROM project_chunks c JOIN project_sources s ON s.id=c.source_id WHERE c.project_id=? AND s.project_id=? AND s.id=? ORDER BY CAST(c.chunk_no AS INTEGER) LIMIT 4').all(projectId,projectId,id)) as unknown as SourceMatch[];
+    const ranked=this.search(projectId,query);
+    const overview=this.db.prepare('SELECT s.id AS sourceId,s.name,c.chunk_no AS chunkNo,c.content FROM project_chunks c JOIN project_sources s ON s.id=c.source_id WHERE c.project_id=? AND s.project_id=? AND c.chunk_no=0 ORDER BY s.created_at DESC LIMIT 8').all(projectId,projectId) as unknown as SourceMatch[];
+    return [...new Map([...direct,...ranked,...overview].map(v=>[v.sourceId+':'+v.chunkNo,v])).values()].slice(0,12);
+  }
+  artifacts(projectId:string){return this.db.prepare('SELECT id,name,created_at AS createdAt FROM project_artifacts WHERE project_id=? ORDER BY created_at DESC').all(projectId);}
+  artifact(projectId:string,id:string){return this.db.prepare('SELECT name,data FROM project_artifacts WHERE project_id=? AND id=?').get(projectId,id) as {name:string;data:Uint8Array}|undefined;}
+  saveArtifact(projectId:string,origin:string,name:string,data:Buffer){
+    if(!this.get(projectId)||!name||name.length>256||data.length>32_000_000)throw new Error('Invalid project artifact');
+    const old=this.db.prepare('SELECT id FROM project_artifacts WHERE project_id=? AND origin=?').get(projectId,origin);if(old)return String(old.id);
+    const id=randomUUID();this.db.prepare('INSERT INTO project_artifacts VALUES(?,?,?,?,?,?)').run(id,projectId,origin,name,data,new Date().toISOString());return id;
+  }
+  contacts(projectId:string){return this.db.prepare('SELECT body FROM project_contacts WHERE project_id=?').all(projectId).map(r=>JSON.parse(String(r.body)) as {id:string;name:string;company:string;title:string});}
+  linkContact(projectId:string,contact:{id:string;name:string;company:string;title:string},remove=false){if(remove)this.db.prepare('DELETE FROM project_contacts WHERE project_id=? AND contact_id=?').run(projectId,contact.id);else this.db.prepare('INSERT INTO project_contacts VALUES(?,?,?) ON CONFLICT(project_id,contact_id) DO UPDATE SET body=excluded.body').run(projectId,contact.id,JSON.stringify(contact));}
+
 }

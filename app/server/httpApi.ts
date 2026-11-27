@@ -1,7 +1,5 @@
 import {handlePlannerApi} from './plannerProduction.ts';
-import {ProjectStore} from './projectStore.ts';
-import {extractProjectDocument} from './projectExtraction.ts';
-import {PlannerStore} from './plannerStore.ts';
+import {handleProjectApi} from './projectApi.ts';
 import {DatabaseSync} from 'node:sqlite';
 import { handleErmApi } from './ermApi.ts';
 import {handleDcrProduction} from './dcrProduction.ts';
@@ -192,40 +190,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
   const settingsFile = join(dataRoot, 'settings.local.json');
 
   try {
-    if (path === '/api/projects' || path.startsWith('/api/projects/')) {
-      res.setHeader('cache-control','no-store');
-      if(process.env.EAIOS_PROJECTS_ENABLED!=='1'){json(res,404,JSON.stringify({error:'Projects is not enabled.'}));return true;}
-      const store=new ProjectStore(dataRoot);
-      try {
-        const match=path.match(/^\/api\/projects\/([a-f0-9-]{36})(?:\/(archive|restore|sources|search))?$/i);
-        const fileMatch=path.match(/^\/api\/projects\/([a-f0-9-]{36})\/sources\/([a-f0-9-]{36})\/file$/i);
-        if(req.method==='GET'&&fileMatch){const file=store.file(fileMatch[1],fileMatch[2]);if(!file)json(res,404,JSON.stringify({error:'File unavailable.'}));else{res.setHeader('content-type','application/octet-stream');res.setHeader('x-content-type-options','nosniff');res.setHeader('content-disposition',`attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`);res.end(Buffer.from(file.data));}}
-        else if(req.method==='GET'&&path==='/api/projects')json(res,200,JSON.stringify(store.list(url.searchParams.get('archived')==='1')));
-        else if(req.method==='GET'&&match&&!match[2]){const value=store.get(match[1]);json(res,value?200:404,JSON.stringify(value??{error:'Project not found.'}));}
-        else if(req.method==='GET'&&match?.[2]==='sources')json(res,200,JSON.stringify(store.sources(match[1])));
-        else if(req.method==='GET'&&match?.[2]==='search')json(res,200,JSON.stringify(store.search(match[1],url.searchParams.get('q')??'')));
-        else if(req.method==='POST'){
-          try{requireSameOriginJson(req);}catch{json(res,403,JSON.stringify({error:'A same-origin JSON request is required.'}));return true;}const body=await readJsonBody(req,5_500_000);
-          if(path==='/api/projects'){
-            if(body.taskId!==undefined){
-              if(typeof body.taskId!=='string')throw new Error('Invalid task');
-              const planner=new PlannerStore(dataRoot);
-              const history=planner.history('local-executive',body.taskId);const task=history[0]?.task;if(!task||task.archived||!['one','three','five'].includes(task.lane))throw new Error('Task is unavailable');
-            }
-            json(res,200,JSON.stringify(store.create({title:String(body.title??''),purpose:String(body.purpose??''),...(typeof body.taskId==='string'?{taskId:body.taskId}:{})})));
-          }else if(match?.[2]==='sources'){
-            const project=store.get(match[1]);if(!project||project.archivedAt)throw new Error('Project unavailable');
-            if(typeof body.name!=='string'||!body.name.trim()||body.name.length>256||/[\\/\x00-\x1f]/.test(body.name)||typeof body.content!=='string'||!body.content||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.content))throw new Error('Invalid file');
-            const bytes=Buffer.from(body.content,'base64');if(bytes.length>4_000_000||!bytes.length)throw new Error('Invalid file');
-            const text=await extractProjectDocument(body.name,bytes);
-            json(res,200,JSON.stringify({id:store.addExtractedText(match[1],body.name,text,bytes)}));
-          }else if(match&&!match[2])json(res,200,JSON.stringify({ok:store.update(match[1],String(body.title??''),String(body.purpose??''))}));
-          else if(match&&(match[2]==='archive'||match[2]==='restore'))json(res,200,JSON.stringify({ok:store.setArchived(match[1],match[2]==='archive')}));
-          else json(res,404,JSON.stringify({error:'Unknown project action.'}));
-        }else json(res,405,JSON.stringify({error:'Method not supported.'}));
-      }catch(e){const message=e instanceof Error&&e.message==='Could not extract searchable text from this file.'?e.message:'Project request could not be completed.';json(res,400,JSON.stringify({error:message}));}finally{store.close();}
-      return true;
-    }
+    if(await handleProjectApi(req,res,ctx,readJsonBody,requireSameOriginJson))return true;
     if (path === '/api/identity') {
       res.setHeader('cache-control', 'no-store');
       json(res, req.method === 'GET' ? 200 : 405, JSON.stringify(req.method === 'GET' ? boxIdentity(ctx) : { error: 'Method not supported.' }));
@@ -380,8 +345,9 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
         const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
         const profile = params.get('profile') || undefined;
         const filter = { query: params.get('q') || '', day: params.get('day') || '' };
+        const projectSessions=new Set(process.env.EAIOS_PROJECTS_ENABLED==='1'?assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).list('*').filter(r=>r.projectId&&r.profile===profile).flatMap(r=>[...assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).sessionRoots(r.id),r.conversationId]):[]);
         const sessions = listTelegramConversations(ctx.hermesHome, profile, filter);
-        json(res, 200, JSON.stringify({ sessions: [...sessions, ...(filter.query || filter.day ? searchConversationSessions(ctx.hermesHome, profile, filter) : [])] }));
+        json(res, 200, JSON.stringify({ sessions: [...sessions, ...(filter.query || filter.day ? searchConversationSessions(ctx.hermesHome, profile, filter) : [])].filter(s=>!projectSessions.has(s.id)) }));
       } catch { json(res, 503, JSON.stringify({ error: 'Telegram history is unavailable.' })); }
       return true;
     }
@@ -401,7 +367,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
     if (path === '/api/assistant/requests' || path.startsWith('/api/assistant/requests/')) {
       const manager = assistantRequests(dataRoot, ctx.hermesHome);
       const parts = path.slice('/api/assistant/requests'.length).split('/').filter(Boolean);
-      const view = (id: string) => { const row = manager.get(id); return row ? { ...row, ...requestArtifacts(ctx.hermesHome, manager.sessionRoots(id), row.profile) } : undefined; };
+      const view = (id: string) => { const row = manager.get(id); return row && !row.projectId ? { ...row, ...requestArtifacts(ctx.hermesHome, manager.sessionRoots(id), row.profile) } : undefined; };
       res.setHeader('cache-control', 'no-store');
       if (req.method === 'POST') {
         try {
@@ -414,10 +380,11 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
             const conversation = body.conversation as { id?: unknown; profile?: unknown } | undefined;
             if (conversation && (typeof conversation.id !== 'string' || (conversation.profile !== undefined && (typeof conversation.profile !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(conversation.profile))))) throw new Error('Invalid conversation');
             const profile = conversation ? conversation.profile as string | undefined : settings.allyProfile ?? undefined;
+            if(conversation&&process.env.EAIOS_PROJECTS_ENABLED==='1'&&assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).list('*').some(r=>r.projectId&&(r.conversationId===conversation.id||r.storedSessionId===conversation.id)&&r.profile===profile))throw new Error('Open this conversation in Projects.');
             const receipt = manager.accept(String(body.id ?? ''), String(body.text ?? ''), attachments, profile, conversation?.id as string | undefined);
             json(res, 202, JSON.stringify(receipt));
           } else if (parts.length === 2 && parts[1] === 'cancel') {
-            const row = manager.cancel(parts[0]); json(res, row ? 200 : 404, JSON.stringify(row ?? { error: 'Request not found' }));
+            const found=manager.get(parts[0]); const row = found&&!found.projectId?manager.cancel(parts[0]):undefined; json(res, row ? 200 : 404, JSON.stringify(row ?? { error: 'Request not found' }));
           } else json(res, 404, JSON.stringify({ error: 'Unknown request route' }));
         } catch (e) { json(res, [409, 429].includes(Number((e as { code?: number })?.code)) ? Number((e as { code?: number }).code) : 400, JSON.stringify({ error: errMessage(e) })); }
       } else if (req.method === 'GET' && !parts.length) {
@@ -425,7 +392,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
       } else if (req.method === 'GET' && parts.length === 1) {
         const row = view(parts[0]); json(res, row ? 200 : 404, JSON.stringify(row ?? { error: 'Request not found' }));
       } else if (req.method === 'GET' && parts.length === 2 && parts[1] === 'events') {
-        if (!manager.get(parts[0])) { json(res, 404, JSON.stringify({ error: 'Request not found' })); return true; }
+        if (!view(parts[0])) { json(res, 404, JSON.stringify({ error: 'Request not found' })); return true; }
         res.setHeader('content-type', 'text/event-stream');
         res.flushHeaders();
         // Each event is a complete versioned snapshot: reconnect needs no lossy delta replay.

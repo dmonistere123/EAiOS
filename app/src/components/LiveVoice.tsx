@@ -11,7 +11,7 @@ export function voicePrompt(fragments: LiveTranscriptFragment[]): string {
  return [...turns].reverse().find(t=>t.speaker==='user')?.text.trim().slice(0,12000) ?? '';
 }
 const terminal=(row:RequestView)=>['completed','recovered','cancelled','interrupted'].includes(row.state);
-export function LiveVoice({conversation,history,disabled,onStart,onAccepted}:{conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
+export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted}:{adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
  const [state,setState]=useState('off');const [error,setError]=useState('');const [captions,setCaptions]=useState<LiveTranscriptFragment[]>([]);const [muted,setMuted]=useState(false);
  const session=useRef<VoiceLiveSession|null>(null);const generation=useRef(0);const binding=useRef<AssistantConversation|null>(null);
  const latest=useRef({conversation,history,disabled,onStart,onAccepted});latest.current={conversation,history,disabled,onStart,onAccepted};
@@ -44,7 +44,7 @@ export function LiveVoice({conversation,history,disabled,onStart,onAccepted}:{co
      let row:RequestView;
      try {
       // Same durable request and approval path as the text composer. Never execute tools here.
-      row=await hermes.createAssistantRequest!(prompt,[],binding.current?{id:binding.current.id,profile:binding.current.profile}:undefined);
+      row=await adapter.createAssistantRequest!(prompt,[],binding.current?{id:binding.current.id,profile:binding.current.profile}:undefined);
      } catch {
       if(generation.current===epoch){setError('Could not confirm the voice request. Check the conversation before trying again.');live.speak(id,'I could not confirm that request. Please check the chat before trying again.');}
       return;
@@ -61,7 +61,7 @@ export function LiveVoice({conversation,history,disabled,onStart,onAccepted}:{co
       if(Date.now()>deadline){setError('This request is still running. Follow its progress in the chat.');live.speak(id,'This is taking longer. You can follow the request in the chat.');return;}
       await new Promise(resolve=>setTimeout(resolve,1500));
       if(generation.current!==epoch)return;
-      try {const rows=await hermes.listAssistantRequests!();row=rows.find(r=>r.id===row.id)??row;}catch {setError('Connection interrupted. The saved request may still be running; it will not be resubmitted.');}
+      try {const rows=await adapter.listAssistantRequests!();row=rows.find(r=>r.id===row.id)??row;}catch {setError('Connection interrupted. The saved request may still be running; it will not be resubmitted.');}
      }
     }).catch(()=>{if(generation.current===epoch)setError('Voice could not finish this turn. Check the saved request in the chat.');});
    },

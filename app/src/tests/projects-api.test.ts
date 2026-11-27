@@ -26,3 +26,36 @@ it('requires local opt-in and links an eligible planner task without moving it',
  const invalid=await fetch(origin+`/api/projects/${saved.id}/sources`,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({name:'image.png',content:Buffer.from('binary').toString('base64')})});
  expect(invalid.status).toBe(400);
 });
+
+it('grounds chat only in this project, validates ownership, retains artifacts and restores archives',async()=>{
+ const {assistantRequests}=await import('../../server/assistantRequests');
+ const {ProjectStore}=await import('../../server/projectStore');
+ const root=mkdtempSync(join(tmpdir(),'project-conversation-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const store=new ProjectStore(root);const a=store.create({title:'Board',purpose:'Prepare annual meeting'}).id,b=store.create({title:'Private customer'}).id;
+ const source=store.addExtractedText(a,'Budget.xlsx','Worksheet: Budget; A1: Revenue; B1: 250000',Buffer.from('original workbook'));
+ store.addExtractedText(b,'Private.txt','Private customer budget 999999');
+ store.close();
+ const manager=assistantRequests(join(root,'projects'),ctx.hermesHome);
+ const now=new Date().toISOString();const receipt={id:'request-project-fixture',projectId:a,text:'Budget?',state:'completed' as const,revision:1,response:'Budget 250000 [1]',progress:'Completed',createdAt:now,updatedAt:now,conversationId:'saved-project-session'};
+ const accept=vi.spyOn(manager,'accept').mockReturnValue(receipt);
+ vi.spyOn(manager,'get').mockImplementation(id=>id===receipt.id?receipt:undefined);
+ vi.spyOn(manager,'list').mockImplementation(id=>id===a||id==='*'?[receipt]:[]);
+ vi.spyOn(manager,'sessionRoots').mockReturnValue([]);
+ const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+ const post=(path:string,body:unknown)=>fetch(origin+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+ const result=await post(`/api/projects/${a}/requests`,{id:receipt.id,text:'Budget?',attachments:[{content:source}]});expect(result.status).toBe(202);
+ const scope=accept.mock.calls[0][5]!;expect(scope.id).toBe(a);expect(scope.context).toContain('250000');expect(scope.context).not.toContain('999999');expect(scope.sources[0].sourceId).toBe(source);
+ expect((await post(`/api/projects/${b}/requests`,{id:'another-request-abc',text:'continue',conversation:{id:'saved-project-session'}})).status).toBe(400);
+ expect((await fetch(origin+`/api/projects/${b}/requests/${receipt.id}`)).status).toBe(404);
+ expect((await fetch(origin+`/api/assistant/requests/${receipt.id}`)).status).toBe(404);
+ const saved=await (await post(`/api/projects/${a}/artifacts`,{requestId:receipt.id})).json();
+ expect(await (await fetch(origin+`/api/projects/${a}/artifacts/${saved.id}/file`)).text()).toContain('Budget 250000');
+ expect((await fetch(origin+`/api/projects/${b}/artifacts/${saved.id}/file`)).status).toBe(404);
+ expect((await post(`/api/projects/${a}/archive`,{})).status).toBe(200);
+ expect((await post(`/api/projects/${a}/requests`,{id:receipt.id,text:'Budget?'})).status).toBe(409);
+ expect(await (await fetch(origin+`/api/projects/${a}/sources/${source}/file`)).text()).toBe('original workbook');
+ expect((await post(`/api/projects/${a}/restore`,{})).status).toBe(200);
+ expect(await (await fetch(origin+`/api/projects/${a}/artifacts`)).json()).toMatchObject([{id:saved.id}]);
+ vi.restoreAllMocks();manager.close();
+});
