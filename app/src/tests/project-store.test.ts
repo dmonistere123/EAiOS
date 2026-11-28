@@ -54,3 +54,14 @@ it('rolls back file and search removal if deleting the source fails',async()=>{
  db.exec("CREATE TRIGGER refuse_delete BEFORE DELETE ON project_sources BEGIN SELECT RAISE(ABORT,'fixture failure'); END;");db.close();
  expect(()=>store.deleteSource(project,source)).toThrow('fixture failure');expect(store.file(project,source)).toBeDefined();expect(store.search(project,'Budget')).toHaveLength(1);expect(store.sources(project)).toHaveLength(1);store.close();
 });
+
+it('reads complete extracted documents in bounded pages without duplicated overlap',()=>{
+ const root=mkdtempSync(join(tmpdir(),'project-full-text-'));roots.push(root);const store=new ProjectStore(root);
+ const a=store.create({title:'Board'}).id,b=store.create({title:'Other'}).id;
+ const text=Array.from({length:2400},(_,i)=>`Page ${i}: Résumé and budget ${i}.\n`).join('')+'FINAL PAGE evidence';
+ const source=store.addExtractedText(a,'presentation.pdf',text,Buffer.from('original fixture'));
+ let offset=0,full='';do{const page=store.sourceText(a,source,offset,1703)!;expect(page.totalChars).toBe(text.length);expect(page.text).toBe(text.slice(offset,offset+1703));full+=page.text;if(page.nextOffset===null)break;offset=page.nextOffset;}while(true);
+ expect(full).toBe(text);expect(store.sourceText(a,source,text.length+50)).toMatchObject({text:'',nextOffset:null});
+ expect(store.sourceText(b,source)).toBeUndefined();expect(()=>store.sourceText(a,source,-1)).toThrow();expect(()=>store.sourceText(a,source,0,24001)).toThrow();
+ store.deleteSource(a,source);expect(store.sourceText(a,source)).toBeUndefined();store.close();
+});

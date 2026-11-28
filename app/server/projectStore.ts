@@ -75,6 +75,18 @@ export class ProjectStore {
     }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   file(projectId:string,sourceId:string){return this.db.prepare('SELECT s.name,f.data FROM project_sources s JOIN project_files f ON f.source_id=s.id WHERE s.project_id=? AND s.id=?').get(projectId,sourceId) as {name:string;data:Uint8Array}|undefined;}
+  /** Read the complete extracted document in bounded pages, removing indexing overlap. */
+  sourceText(projectId:string,sourceId:string,offset=0,limit=12000){
+    if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>24000)throw new Error('Invalid document range');
+    const source=this.db.prepare('SELECT name FROM project_sources WHERE project_id=? AND id=?').get(projectId,sourceId) as {name:string}|undefined;
+    if(!source)return undefined;
+    const last=this.db.prepare('SELECT chunk_no AS chunkNo,content FROM project_chunks WHERE project_id=? AND source_id=? ORDER BY CAST(chunk_no AS INTEGER) DESC LIMIT 1').get(projectId,sourceId) as {chunkNo:number;content:string}|undefined;
+    const totalChars=last?Number(last.chunkNo)*1600+last.content.length:0;
+    const start=Math.min(offset,totalChars),end=Math.min(start+limit,totalChars),first=Math.floor(start/1600);
+    const chunks=end>start?this.db.prepare('SELECT chunk_no AS chunkNo,content FROM project_chunks WHERE project_id=? AND source_id=? AND CAST(chunk_no AS INTEGER) BETWEEN ? AND ? ORDER BY CAST(chunk_no AS INTEGER)').all(projectId,sourceId,first,Math.floor((end-1)/1600)) as {chunkNo:number;content:string}[]:[];
+    const text=chunks.map(c=>c.content.slice(0,1600)).join('').slice(start-first*1600,end-first*1600);
+    return {sourceId,name:source.name,offset:start,totalChars,text,nextOffset:end<totalChars?end:null};
+  }
   search(projectId:string,query:string){
     const words=query.match(/[\p{L}\p{N}]+/gu)?.slice(0,20)??[];
     if(!words.length)return [];

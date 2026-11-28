@@ -112,3 +112,23 @@ it('deletes uploads through a same-origin scoped action and excludes them from s
   const store=new ProjectStore(root);expect(store.sources(b.id)).toEqual([]);store.close();
  }finally{accept.mockRestore();manager.close();}
 });
+
+it('hands Ally project-scoped full-text and original URLs and reads every page without global-store access',async()=>{
+ const {ProjectStore}=await import('../../server/projectStore');const {assistantRequests}=await import('../../server/assistantRequests');
+ const root=mkdtempSync(join(tmpdir(),'project-document-access-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const store=new ProjectStore(root);const a=store.create({title:'Board'}).id,b=store.create({title:'Other'}).id;
+ const original=Buffer.from('original presentation fixture'),text='Page text with a budget.\n'.repeat(2000)+'Final-page-marker';const source=store.addExtractedText(a,'presentation.pdf',text,original);store.addExtractedText(b,'private.txt','Other project secret');store.close();
+ const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+ const manager=assistantRequests(join(root,'projects'),ctx.hermesHome),accept=vi.spyOn(manager,'accept').mockImplementation(()=>{throw new Error('Stop before provider');});
+ try{
+  await fetch(origin+'/api/projects/'+a+'/requests',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({id:randomUUID(),text:'Review the full presentation'})});
+  const context=accept.mock.calls[0][5]!.context;expect(context).toContain(origin+'/api/projects/'+a+'/sources/'+source+'/text');expect(context).toContain('NOT the global knowledge sidecar');expect(context).not.toContain('private.txt');expect(context).not.toContain('Other project secret');
+  let url:string|null=origin+'/api/projects/'+a+'/sources/'+source+'/text',full='',pages=0;
+  while(url){const r=await fetch(url);expect(r.status).toBe(200);const page=await r.json();expect(page.text.length).toBeLessThanOrEqual(12000);full+=page.text;url=page.nextUrl;pages++;}
+  expect(pages).toBeGreaterThan(1);expect(full).toBe(text);expect(Buffer.from(await (await fetch(origin+'/api/projects/'+a+'/sources/'+source+'/file')).arrayBuffer())).toEqual(original);
+  expect((await fetch(origin+'/api/projects/'+b+'/sources/'+source+'/text')).status).toBe(404);
+  for(const query of ['offset=-1','offset=1.5','limit=24001','limit=0','offset=999999999999999999999'])expect((await fetch(origin+'/api/projects/'+a+'/sources/'+source+'/text?'+query)).status).toBe(400);
+  await fetch(origin+'/api/projects/'+a+'/sources/'+source+'/delete',{method:'POST',headers:{origin,'content-type':'application/json'},body:'{}'});
+  expect((await fetch(origin+'/api/projects/'+a+'/sources/'+source+'/text')).status).toBe(404);
+ }finally{accept.mockRestore();manager.close();}
+});
