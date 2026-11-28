@@ -28,3 +28,29 @@ it('keeps retrieved text within its project and excludes archived projects',()=>
  expect(()=>store.addExtractedText(a,'new.txt','text')).toThrow();
  store.setArchived(a,false);expect(store.search(a,'revenue')).toHaveLength(1);store.close();
 });
+
+it('deletes only the selected project source, its original, and all retrieval chunks durably',()=>{
+ const root=mkdtempSync(join(tmpdir(),'project-delete-'));roots.push(root);let store=new ProjectStore(root);
+ const a=store.create({title:'Board'}).id,b=store.create({title:'Customer'}).id;
+ const text='Wrongforecast '.repeat(400),original=Buffer.from(text);
+ const source=store.addExtractedText(a,'wrong.txt',text,original),other=store.addExtractedText(b,'wrong.txt',text,original);
+ const keep=store.addExtractedText(a,'keep.txt','Approved plan',Buffer.from('Approved plan'));
+ const artifact=store.saveArtifact(a,'response:prior','Prior response.md',Buffer.from('Prior work'));
+ expect(store.deleteSource(b,source)).toBe(false);expect(store.file(a,source)).toBeDefined();
+ expect(store.search(a,'Wrongforecast').length).toBeGreaterThan(1);
+ expect(store.deleteSource(a,source)).toBe(true);expect(store.deleteSource(a,source)).toBe(false);
+ store.close();store=new ProjectStore(root);
+ expect(store.file(a,source)).toBeUndefined();expect(store.sources(a)).toMatchObject([{id:keep}]);expect(store.search(a,'Wrongforecast')).toEqual([]);
+ expect(store.evidence(a,'Wrongforecast',[source]).some(v=>v.sourceId===source)).toBe(false);
+ expect(store.file(b,other)).toBeDefined();expect(store.artifact(a,artifact)).toBeDefined();
+ const reupload=store.addExtractedText(a,'wrong.txt',text,original);expect(reupload).not.toBe(source);expect(store.search(a,'Wrongforecast').length).toBeGreaterThan(0);
+ store.setArchived(a,true);expect(()=>store.deleteSource(a,reupload)).toThrow();expect(store.file(a,reupload)).toBeDefined();store.close();
+});
+
+it('rolls back file and search removal if deleting the source fails',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');const root=mkdtempSync(join(tmpdir(),'project-delete-rollback-'));roots.push(root);const store=new ProjectStore(root);
+ const project=store.create({title:'Board'}).id,source=store.addExtractedText(project,'minutes.txt','Budget evidence',Buffer.from('Budget evidence'));
+ const db=new DatabaseSync(join(root,'projects','projects.sqlite'));
+ db.exec("CREATE TRIGGER refuse_delete BEFORE DELETE ON project_sources BEGIN SELECT RAISE(ABORT,'fixture failure'); END;");db.close();
+ expect(()=>store.deleteSource(project,source)).toThrow('fixture failure');expect(store.file(project,source)).toBeDefined();expect(store.search(project,'Budget')).toHaveLength(1);expect(store.sources(project)).toHaveLength(1);store.close();
+});

@@ -86,3 +86,29 @@ it('uploads, indexes, and downloads a full 20 MB file and rejects the next byte'
  expect((await post('/'+project.id+'/sources',{name:'too-large.txt',content:Buffer.alloc(20_000_001,65).toString('base64')})).status).toBe(400);
  expect((await post('/'+project.id+'/sources',{name:'bad.txt',content:'%%%invalid%%%'})).status).toBe(400);
 },30000);
+
+it('deletes uploads through a same-origin scoped action and excludes them from subsequent chat evidence',async()=>{
+ const {ProjectStore}=await import('../../server/projectStore');const {assistantRequests}=await import('../../server/assistantRequests');
+ const root=mkdtempSync(join(tmpdir(),'project-delete-http-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+ const post=(path:string,body:unknown={},from=origin)=>fetch(origin+'/api/projects'+path,{method:'POST',headers:{origin:from,'content-type':'application/json'},body:JSON.stringify(body)});
+ const a=await (await post('',{title:'Board'})).json(),b=await (await post('',{title:'Other'})).json();
+ const source=await (await post('/'+a.id+'/sources',{name:'wrong.txt',content:Buffer.from('Wrongforecast 999999').toString('base64')})).json();
+ const route='/'+a.id+'/sources/'+source.id+'/delete';
+ expect((await post(route,{},'https://other.example')).status).toBe(403);
+ expect((await post('/'+b.id+'/sources/'+source.id+'/delete')).status).toBe(404);
+ await post('/'+a.id+'/archive');expect((await post(route)).status).toBe(409);await post('/'+a.id+'/restore');
+ expect((await fetch(origin+'/api/projects/'+a.id+'/sources/'+source.id+'/file')).status).toBe(200);
+ expect((await post(route)).status).toBe(200);expect((await post(route)).status).toBe(404);
+ expect((await fetch(origin+'/api/projects/'+a.id+'/sources/'+source.id+'/file')).status).toBe(404);
+ expect(await (await fetch(origin+'/api/projects/'+a.id+'/sources')).json()).toEqual([]);
+ expect(await (await fetch(origin+'/api/projects/'+a.id+'/search?q=Wrongforecast')).json()).toEqual([]);
+ const manager=assistantRequests(join(root,'projects'),ctx.hermesHome);
+ const accept=vi.spyOn(manager,'accept').mockImplementation(()=>{throw new Error('Stop before provider');});
+ try{
+  expect((await post('/'+a.id+'/requests',{id:randomUUID(),text:'Wrongforecast',attachments:[{content:source.id}]})).status).toBe(400);expect(accept).not.toHaveBeenCalled();
+  await post('/'+a.id+'/requests',{id:randomUUID(),text:'What is the forecast?'});expect(accept).toHaveBeenCalledOnce();expect(accept.mock.calls[0][5]!.sources).toEqual([]);expect(accept.mock.calls[0][5]!.context).not.toContain('999999');
+  const store=new ProjectStore(root);expect(store.sources(b.id)).toEqual([]);store.close();
+ }finally{accept.mockRestore();manager.close();}
+});

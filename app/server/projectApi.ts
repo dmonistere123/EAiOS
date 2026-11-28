@@ -73,7 +73,9 @@ export async function handleProjectApi(req:IncomingMessage,res:ServerResponse,ct
     }
     const task=new PlannerStore(plannerRoot).history(plannerOwner,body.taskId)[0]?.task;if(!task||task.archived||!['one','three','five'].includes(task.lane))throw new Error('Task unavailable');}
    send(200,store.create({title:String(body.title??''),purpose:String(body.purpose??''),...(typeof body.taskId==='string'?{taskId:body.taskId}:{})}));
-  }else if(action==='sources'){
+  }else if(action==='sources'&&parts.length===4&&parts[3]==='delete'){
+   const removed=store.deleteSource(id,parts[2]);send(removed?200:404,removed?{ok:true}:{error:'File not found in this project.'});
+  }else if(action==='sources'&&parts.length===2){
    if(typeof body.name!=='string'||!body.name.trim()||body.name.length>256||/[\\/\x00-\x1f]/.test(body.name)||typeof body.content!=='string'||!body.content)throw new Error('Invalid file');
    const bytes=Buffer.from(body.content,'base64');if(!bytes.length||bytes.length>MAX_UPLOAD_BYTES||bytes.toString('base64')!==body.content)throw new Error('Invalid file');
    const text=await extractProjectDocument(body.name,bytes);

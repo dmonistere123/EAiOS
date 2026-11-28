@@ -60,6 +60,20 @@ export class ProjectStore {
       this.db.exec('COMMIT');return id;
     } catch(e){this.db.exec('ROLLBACK');throw e;}
   }
+  /** Remove the original and all retrieval chunks together, scoped to an active project. */
+  deleteSource(projectId:string,sourceId:string){
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const project=this.db.prepare('SELECT archived_at FROM projects WHERE id=?').get(projectId) as {archived_at:string|null}|undefined;
+      if(!project||project.archived_at)throw new Error('Project unavailable');
+      const source=this.db.prepare('SELECT id FROM project_sources WHERE project_id=? AND id=?').get(projectId,sourceId);
+      if(!source){this.db.exec('COMMIT');return false;}
+      this.db.prepare('DELETE FROM project_chunks WHERE project_id=? AND source_id=?').run(projectId,sourceId);
+      this.db.prepare('DELETE FROM project_files WHERE source_id=?').run(sourceId);
+      this.db.prepare('DELETE FROM project_sources WHERE project_id=? AND id=?').run(projectId,sourceId);
+      this.db.exec('COMMIT');return true;
+    }catch(e){this.db.exec('ROLLBACK');throw e;}
+  }
   file(projectId:string,sourceId:string){return this.db.prepare('SELECT s.name,f.data FROM project_sources s JOIN project_files f ON f.source_id=s.id WHERE s.project_id=? AND s.id=?').get(projectId,sourceId) as {name:string;data:Uint8Array}|undefined;}
   search(projectId:string,query:string){
     const words=query.match(/[\p{L}\p{N}]+/gu)?.slice(0,20)??[];
