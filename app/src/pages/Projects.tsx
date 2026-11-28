@@ -17,7 +17,7 @@ export default function Projects(){
  const current=rows.find(p=>p.id===selected);
  const adapter=useMemo(()=>selected?projectChat(selected):undefined,[selected]);
  const refresh=useCallback(async()=>{setRows(await projects.list(true));},[]);
- const details=useCallback(async(id:string)=>{const version=++detailsVersion.current;const [s,a,c]=await Promise.all([projects.sources(id),projectDetails.artifacts(id),projectDetails.contacts(id)]);if(selectedRef.current===id&&version===detailsVersion.current){setSources(s);setArtifacts(a);setContacts(c);}},[]);
+ const details=useCallback(async(id:string)=>{if(selectedRef.current!==id)return;const version=++detailsVersion.current;const [s,a,c]=await Promise.all([projects.sources(id),projectDetails.artifacts(id),projectDetails.contacts(id)]);if(selectedRef.current===id&&version===detailsVersion.current){setSources(s);setArtifacts(a);setContacts(c);}},[]);
  useEffect(()=>{void refresh().catch(()=>setError('Projects could not be loaded.'));},[refresh]);
  useEffect(()=>{if(adapter)void adapter.listAssistantRequests!().then(r=>{if(selectedRef.current===selected)setChatRows(r);}).catch(()=>setError('Project conversations could not be loaded.'));},[adapter,selected]);
  useEffect(()=>{setPendingDelete(null);searchVersion.current++;setSources([]);setArtifacts([]);setContacts([]);setMatches([]);setSearched(false);setConversation(null);setChatRows([]);setContactResults([]);setNotice('');setError('');setEditing(false);if(selected)void details(selected).catch(()=>setError('Project details could not be loaded.'));},[selected,details]);
@@ -41,8 +41,7 @@ export default function Projects(){
   const id=current.id,source=pendingDelete;setDeleting(true);setError('');setNotice('');
   try{
    await projects.deleteSource(id,source.id);
-   searchVersion.current++;detailsVersion.current++;
-   if(selectedRef.current===id){setSources(s=>s.filter(v=>v.id!==source.id));setMatches(m=>m.filter(v=>v.sourceId!==source.id));setPendingDelete(null);setNotice(`${source.name} deleted from project files and searchable knowledge. Existing conversations and saved artifacts are unchanged.`);}
+   if(selectedRef.current===id){searchVersion.current++;detailsVersion.current++;setSources(s=>s.filter(v=>v.id!==source.id));setMatches(m=>m.filter(v=>v.sourceId!==source.id));setPendingDelete(null);setNotice(`${source.name} deleted from project files and searchable knowledge. Existing conversations and saved artifacts are unchanged.`);}
    try{await details(id);}catch{if(selectedRef.current===id)setError('File deleted, but the list could not refresh. Reopen the project to reload it.');}
   }catch(e){if(selectedRef.current===id)setError(e instanceof Error?e.message:'Could not delete the file.');}
   finally{setDeleting(false);}
