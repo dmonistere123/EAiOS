@@ -1,3 +1,6 @@
+import {PROJECT_UPLOAD_BODY_BYTES} from '../src/domain/uploadLimits.ts';
+import {changeNewsletterReference} from './newsletterReferences.ts';
+import {discussNewsletter,applyNewsletterRevision} from './newsletterDiscussion.ts';
 import {StringDecoder} from 'node:string_decoder';
 import {ASSISTANT_UPLOAD_BODY_BYTES} from '../src/domain/uploadLimits.ts';
 import {listNewsletterDrafts,saveNewsletterDraft} from './newsletterStore.ts';
@@ -197,10 +200,10 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
 
   try {
     if(await handleProjectApi(req,res,ctx,readJsonBody,requireSameOriginJson))return true;
-    if(path==='/api/social/newsletter/drafts'||path==='/api/social/newsletter/generate'||path==='/api/social/newsletter/banner'){
+    if(['/api/social/newsletter/drafts','/api/social/newsletter/generate','/api/social/newsletter/banner','/api/social/newsletter/references','/api/social/newsletter/discuss','/api/social/newsletter/apply'].includes(path)){
       res.setHeader('cache-control','no-store');
       try {if(req.method==='GET'&&path.endsWith('/drafts'))json(res,200,JSON.stringify(listNewsletterDrafts(dataRoot)));
-      else if(req.method==='POST'){try{requireSameOriginJson(req);}catch{throw new SocialError(403,'A same-origin JSON request is required.');}const body=await readJsonBody(req,11_000_000);json(res,200,JSON.stringify(path.endsWith('/generate')?await writeNewsletter(ctx,body):path.endsWith('/banner')?await createNewsletterBanner(ctx,body):saveNewsletterDraft(dataRoot,body)));}
+      else if(req.method==='POST'){try{requireSameOriginJson(req);}catch{throw new SocialError(403,'A same-origin JSON request is required.');}const body=await readJsonBody(req,path.endsWith('/references')?PROJECT_UPLOAD_BODY_BYTES:11_000_000);const result=path.endsWith('/generate')?await writeNewsletter(ctx,body):path.endsWith('/banner')?await createNewsletterBanner(ctx,body):path.endsWith('/references')?await changeNewsletterReference(dataRoot,body):path.endsWith('/discuss')?await discussNewsletter(ctx,body):path.endsWith('/apply')?applyNewsletterRevision(dataRoot,body):saveNewsletterDraft(dataRoot,body);json(res,200,JSON.stringify(result));}
       else json(res,405,JSON.stringify({error:'Method not supported.'}));}
       catch(e){json(res,e instanceof SocialError?e.status:500,JSON.stringify({error:e instanceof SocialError?e.message:'Newsletter request failed.'}));}return true;
     }
