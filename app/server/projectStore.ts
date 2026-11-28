@@ -1,3 +1,4 @@
+import {MAX_PROJECT_TEXT_CHARS} from '../src/domain/uploadLimits.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, createHash } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
@@ -44,7 +45,7 @@ export class ProjectStore {
   sources(projectId:string){return this.db.prepare('SELECT id,name,created_at AS createdAt FROM project_sources WHERE project_id=? ORDER BY created_at DESC').all(projectId);}
   /** Persist already-extracted text under a project. Upload and extraction are separate concerns. */
   addExtractedText(projectId:string,name:string,text:string,original?:Buffer){
-    if(!name.trim()||name.length>256||!text.trim()||text.length>2_000_000)throw new Error('Invalid source');
+    if(!name.trim()||name.length>256||!text.trim()||text.length>MAX_PROJECT_TEXT_CHARS)throw new Error('Invalid source');
     const project=this.db.prepare('SELECT archived_at FROM projects WHERE id=?').get(projectId) as {archived_at:string|null}|undefined;
     if(!project||project.archived_at)throw new Error('Project unavailable');
     const digest=original?createHash('sha256').update(original).digest('hex'):null;

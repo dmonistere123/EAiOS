@@ -1,3 +1,5 @@
+import {StringDecoder} from 'node:string_decoder';
+import {ASSISTANT_UPLOAD_BODY_BYTES} from '../src/domain/uploadLimits.ts';
 import {listNewsletterDrafts,saveNewsletterDraft} from './newsletterStore.ts';
 import {createNewsletterBanner} from './newsletterBanner.ts';
 import {writeNewsletter} from './newsletterWriter.ts';
@@ -125,16 +127,17 @@ let kanbanRunsCache: CacheEntry | undefined;
 
 function readJsonBody(req: IncomingMessage, maxBytes = Infinity): Promise<Record<string, unknown>> {
   return new Promise((resolvePromise, reject) => {
-    let body = ''; let bytes = 0; let tooLarge = false;
+    let body = ''; let bytes = 0; let tooLarge = false; const decoder = new StringDecoder('utf8');
     req.on('data', (chunk: Buffer) => {
+      if (tooLarge) return;
       bytes += chunk.length;
       if (bytes > maxBytes) { tooLarge = true; reject(new Error('Request body too large')); return; }
-      body += chunk;
+      body += decoder.write(chunk);
     });
     req.on('end', () => {
       if (tooLarge) return;
       try {
-        resolvePromise(JSON.parse(body || '{}'));
+        resolvePromise(JSON.parse((body + decoder.end()) || '{}'));
       } catch (e) {
         reject(e);
       }
@@ -382,7 +385,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
       if (req.method === 'POST') {
         try {
           requireSameOriginJson(req);
-          const body = await readJsonBody(req, 4200000);
+          const body = await readJsonBody(req, ASSISTANT_UPLOAD_BODY_BYTES);
           if (!parts.length) {
             const settings = readSettings(settingsFile) as { allyProfile?: string | null };
             const attachments = Array.isArray(body.attachments) ? body.attachments : [];

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach,expect,it,vi} from 'vitest';
-import {createServer,type Server} from 'node:http';
+import {createServer,request as httpRequest,type Server} from 'node:http';
 import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomUUID} from 'node:crypto';
 import {handleApiRequest,type ApiContext} from '../../server/httpApi';import {PlannerStore} from '../../server/plannerStore';
 const roots:string[]=[],servers:Server[]=[];
@@ -59,3 +59,30 @@ it('grounds chat only in this project, validates ownership, retains artifacts an
  expect(await (await fetch(origin+`/api/projects/${a}/artifacts`)).json()).toMatchObject([{id:saved.id}]);
  vi.restoreAllMocks();manager.close();
 });
+it('uses the private production planner owner and storage only with the existing Tailscale identity',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'private-project-'));roots.push(root);const plannerRoot=join(root,'private-planner');
+ vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');vi.stubEnv('EAIOS_PLANNER_PRIVATE','1');vi.stubEnv('EAIOS_PLANNER_STORAGE',plannerRoot);vi.stubEnv('EAIOS_PLANNER_ORIGIN','https://fixture.ts.net');vi.stubEnv('EAIOS_PLANNER_OWNER_LOGIN','fixture@example.test');
+ const planner=new PlannerStore(plannerRoot);const task=planner.act('ser9-owner',{op:'create',requestId:randomUUID(),day:'2026-11-27',lane:'five',title:'Customer project'}) as {id:string};
+ const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+ const post=(login:string)=>new Promise<{status:number}>((resolve,reject)=>{const req=httpRequest(origin+'/api/projects',{method:'POST',headers:{host:'fixture.ts.net',origin:'https://fixture.ts.net','tailscale-user-login':login,'content-type':'application/json'}},res=>{res.resume();res.on('end',()=>resolve({status:res.statusCode!}));});req.on('error',reject);req.end(JSON.stringify({title:'Customer project',taskId:task.id}));});
+ expect((await post('incorrect@example.test')).status).toBe(400);expect((await post('fixture@example.test')).status).toBe(200);
+ expect(planner.day('ser9-owner','2026-11-27').tasks).toMatchObject([{id:task.id,lane:'five',title:'Customer project'}]);
+});
+
+it('uploads, indexes, and downloads a full 20 MB file and rejects the next byte',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'project-large-upload-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+ const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+ const post=(path:string,body:unknown)=>fetch(origin+'/api/projects'+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+ const project=await (await post('',{title:'Large board packet'})).json();
+ const original=Buffer.from('Annual budget review. '.repeat(1_000_000).slice(0,19_999_979)+' Finalneedle budget. ');
+ expect(original.length).toBe(20_000_000);
+ const uploaded=await post('/'+project.id+'/sources',{name:'large-board-packet.txt',content:original.toString('base64')});expect(uploaded.status).toBe(200);
+ const source=await uploaded.json();
+ const matches=await (await fetch(origin+'/api/projects/'+project.id+'/search?q=Finalneedle')).json();expect(matches[0].content).toContain('Finalneedle');
+ const downloaded=await (await fetch(origin+'/api/projects/'+project.id+'/sources/'+source.id+'/file')).arrayBuffer();expect(Buffer.from(downloaded).equals(original)).toBe(true);
+ expect((await post('/'+project.id+'/sources',{name:'too-large.txt',content:Buffer.alloc(20_000_001,65).toString('base64')})).status).toBe(400);
+ expect((await post('/'+project.id+'/sources',{name:'bad.txt',content:'%%%invalid%%%'})).status).toBe(400);
+},30000);

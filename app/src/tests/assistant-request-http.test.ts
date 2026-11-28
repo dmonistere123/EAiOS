@@ -37,3 +37,16 @@ describe('Assistant HTTP receipts and reconnectable events',()=>{
    expect(fake.submits).toBe(1);expect(fake.creates).toBe(1);
  });
 });
+
+it('accepts 20 MB of original attachment bytes with base64 overhead and rejects oversized totals',async()=>{
+ const url=await app();const headers={'content-type':'application/json'};
+ const attachment={name:'large.bin',mimeType:'application/octet-stream',encoding:'base64',content:Buffer.alloc(20_000_000,65).toString('base64')};
+ const send=(id:string,attachments:unknown[])=>fetch(url+'/api/assistant/requests',{method:'POST',headers,body:JSON.stringify({id,text:'Review attached file',attachments})});
+ const accepted=await send('http-large-file-01',[attachment]);expect(accepted.status).toBe(202);
+ expect((await send('http-large-file-02',[attachment,{name:'extra.txt',mimeType:'text/plain',encoding:'text',content:'x'}])).status).toBe(400);
+},15000);
+it('counts UTF-8 bytes and allows JSON escaping overhead',async()=>{
+ const url=await app();const send=(id:string,content:string)=>fetch(url+'/api/assistant/requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,text:'Review text',attachments:[{name:'text.txt',mimeType:'text/plain',encoding:'text',content}]})});
+ expect((await send('http-escaped-file-01','\t'.repeat(3_000_000)+'é')).status).toBe(202);
+ expect((await send('http-unicode-file-02','é'.repeat(10_000_001))).status).toBe(400);
+},15000);

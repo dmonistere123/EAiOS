@@ -3,9 +3,9 @@ import base64, io, json, os, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-MAX_BYTES = 4_000_000
-MAX_XML = 16_000_000
-MAX_TEXT = 2_000_000
+MAX_BYTES = 20_000_000
+MAX_XML = 100_000_000
+MAX_TEXT = 20_000_000
 
 def extract(name, data):
     ext = Path(name).suffix.lower()
@@ -15,7 +15,7 @@ def extract(name, data):
         with tempfile.TemporaryDirectory(prefix='2ep-project-') as directory:
             path = Path(directory) / 'source.pdf'
             path.write_bytes(data)
-            result = subprocess.run(['pdftotext', '-layout', str(path), '-'], capture_output=True, timeout=30, check=True)
+            result = subprocess.run(['pdftotext', '-layout', str(path), '-'], capture_output=True, timeout=90, check=True)
             if len(result.stdout) > MAX_TEXT * 4: raise ValueError('Extracted text too large')
             return result.stdout.decode('utf-8', errors='replace')
     if ext not in ('.docx', '.xlsx'): raise ValueError('Unsupported document type')

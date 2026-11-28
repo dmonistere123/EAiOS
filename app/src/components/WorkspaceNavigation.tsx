@@ -40,7 +40,6 @@ export function WorkspaceNavigation({ modules, collapsed, pending, onExpand, onN
 }) {
   const { pathname } = useLocation();
   const routeGroup = NAV_GROUPS.find(g => g.items.some(i => pathname === i.to || pathname.startsWith(i.to + '/')))?.id;
-  const [socialOpen,setSocialOpen] = useState(false);
   const [choice, setChoice] = useState<{ path: string; group: string | null }>(() => {
     let saved: string | null = null;
     try { saved = localStorage.getItem(STORE_KEY); } catch { /* preferences are optional */ }
@@ -70,7 +69,7 @@ export function WorkspaceNavigation({ modules, collapsed, pending, onExpand, onN
             className={({ isActive }) => `workspace-link flex-1${isActive ? ' is-active' : ''}`}>
             <span aria-hidden className="workspace-link-symbol">{item.icon}</span><span>{item.label}</span>
             {item.to === '/approvals' && pending > 0 && <span className="workspace-count ml-auto">{pending}</span>}
-          </NavLink>{item.to==='/social'&&<button type="button" aria-label="Expand Social Media" aria-expanded={socialOpen} onClick={()=>setSocialOpen(v=>!v)} className="px-3 py-2 text-ink-dim">{socialOpen?'⌄':'›'}</button>}</div>{item.to==='/social'&&socialOpen&&<NavLink to="/social/newsletter" onClick={onNavigate} className={({isActive})=>`workspace-link pl-10${isActive?' is-active':''}`}>LinkedIn Newsletter</NavLink>}</div>)}
+          </NavLink></div></div>)}
         </div>
       </section>;
     })}

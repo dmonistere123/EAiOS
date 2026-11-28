@@ -1,3 +1,4 @@
+import {MAX_UPLOAD_BYTES,MAX_ASSISTANT_ATTACHMENT_BYTES,attachmentBytes} from '../domain/uploadLimits';
 import { LiveVoice } from './LiveVoice';
 import { CitationChips } from './CitationChips';
 import { ChunkDrawer } from './ChunkDrawer';
@@ -74,14 +75,14 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
     try {
       const selected = [...files];
       if(attachFiles){const added=await attachFiles(selected);if(selectionKeyRef.current===uploadedFrom)setAttachments(current=>[...current,...added]);return;}
-      if (selected.length + attachments.length > 10 || selected.some(f => f.size > 2000000)) throw new Error('Use up to 10 files, no more than 2 MB each.');
+      if (selected.length + attachments.length > 10 || selected.some(f => f.size > MAX_UPLOAD_BYTES)) throw new Error('Use up to 10 files, no more than 20 MB each.');
       const added = await Promise.all(selected.map(async f => {
         const textish = /^(text\/|application\/(json|csv|pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)|message\/rfc822)/;
         if (textish.test(f.type) || /\.(md|txt|csv|json)$/i.test(f.name)) return { name: f.name, mimeType: f.type || 'text/plain', content: await f.text(), encoding: 'text' as const };
         const content = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result ?? '').split(',')[1] ?? ''); reader.onerror = () => reject(new Error('Could not read file')); reader.readAsDataURL(f); });
         return { name: f.name, mimeType: f.type || 'application/octet-stream', content, encoding: 'base64' as const };
       }));
-      if (JSON.stringify([...attachments, ...added]).length > 4000000) throw new Error('Combined attachments must be smaller than 4 MB.');
+      if ([...attachments, ...added].reduce((total, a) => total + attachmentBytes(a), 0) > MAX_ASSISTANT_ATTACHMENT_BYTES) throw new Error('Use up to 20 MB of attachments per message. Add larger collections to a Project.');
       if (selectionKeyRef.current === uploadedFrom) setAttachments(current => [...current, ...added]);
     } catch (e) { if (selectionKeyRef.current === uploadedFrom) setError(e instanceof Error ? e.message : 'Could not read attachment'); }
     finally { setLoadingFiles(false); }

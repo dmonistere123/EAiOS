@@ -1,3 +1,4 @@
+import {MAX_UPLOAD_BYTES,PROJECT_UPLOAD_BODY_BYTES} from '../src/domain/uploadLimits.ts';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {readFileSync,realpathSync,statSync} from 'node:fs';
 import {join,sep} from 'node:path';
@@ -61,7 +62,7 @@ export async function handleProjectApi(req:IncomingMessage,res:ServerResponse,ct
   }
   if(req.method!=='POST'){send(405,{error:'Method not supported.'});return true;}
   try{sameOrigin(req);}catch{send(403,{error:'A same-origin JSON request is required.'});return true;}
-  const body=await readBody(req,5_500_000);
+  const body=await readBody(req,action==='sources'?PROJECT_UPLOAD_BODY_BYTES:5_500_000);
   if(project?.archivedAt&&action!=='restore'&&!(action==='requests'&&parts[3]==='cancel')){send(409,{error:'Restore this project before changing it.'});return true;}
   if(!id){
    if(body.taskId!==undefined){if(typeof body.taskId!=='string')throw new Error('Invalid task');let plannerRoot=root,plannerOwner='local-executive';
@@ -73,8 +74,8 @@ export async function handleProjectApi(req:IncomingMessage,res:ServerResponse,ct
     const task=new PlannerStore(plannerRoot).history(plannerOwner,body.taskId)[0]?.task;if(!task||task.archived||!['one','three','five'].includes(task.lane))throw new Error('Task unavailable');}
    send(200,store.create({title:String(body.title??''),purpose:String(body.purpose??''),...(typeof body.taskId==='string'?{taskId:body.taskId}:{})}));
   }else if(action==='sources'){
-   if(typeof body.name!=='string'||!body.name.trim()||body.name.length>256||/[\\/\x00-\x1f]/.test(body.name)||typeof body.content!=='string'||!body.content||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.content))throw new Error('Invalid file');
-   const bytes=Buffer.from(body.content,'base64');if(!bytes.length||bytes.length>4_000_000)throw new Error('Invalid file');
+   if(typeof body.name!=='string'||!body.name.trim()||body.name.length>256||/[\\/\x00-\x1f]/.test(body.name)||typeof body.content!=='string'||!body.content)throw new Error('Invalid file');
+   const bytes=Buffer.from(body.content,'base64');if(!bytes.length||bytes.length>MAX_UPLOAD_BYTES||bytes.toString('base64')!==body.content)throw new Error('Invalid file');
    const text=await extractProjectDocument(body.name,bytes);
    send(200,{id:store.addExtractedText(id,body.name,text,bytes)});
   }else if(action==='requests'){
