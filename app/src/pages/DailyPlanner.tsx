@@ -73,9 +73,9 @@ function TaskRow({t,tasks,files,work,send,reload,fail,projectsEnabled}:{t:Task;t
  return <li className="border-t border-edge py-3 first:border-t-0">
   <div className="flex items-start gap-2">
    <input type="checkbox" aria-label={'Mark '+t.title+' '+(t.state==='done'?'open':'done')} checked={t.state==='done'} onChange={()=>{if(t.state==='done')void act({op:'state',state:'not_started'});else setCompletion('');}} className="mt-1 accent-signal"/>
-   <div className="min-w-0 flex-1"><p className={'break-words text-sm font-medium '+(t.state==='done'?'text-ink-dim line-through':'')}>{t.title}</p>
-    <p className="text-xs text-ink-faint">{[t.parentId?'Follow-up':'',t.occurrence?'Recurring task':t.repeat?'Repeats '+repeatLabels[t.repeat.kind].toLowerCase():'',t.shareable?'Shareable':'',t.carryAge?'Carried '+t.carryAge+'×':'',t.due?'Due '+t.due:'',statusLabels[t.state]].filter(Boolean).join(' · ')}</p>
-    {t.detail&&<p className="my-2 whitespace-pre-wrap break-words text-xs text-ink-dim">{t.detail}</p>}
+   <div className="min-w-0 flex-1"><p className={'break-words font-medium '+(t.lane==='one'?'text-lg ':'text-sm ')+(t.state==='done'?'text-ink-dim line-through':'')}>{t.title}</p>
+    <p className={(t.lane==='one'?'text-base':'text-xs')+' text-ink-faint'}>{[t.parentId?'Follow-up':'',t.occurrence?'Recurring task':t.repeat?'Repeats '+repeatLabels[t.repeat.kind].toLowerCase():'',t.shareable?'Shareable':'',t.carryAge?'Carried '+t.carryAge+'×':'',t.due?'Due '+t.due:'',statusLabels[t.state]].filter(Boolean).join(' · ')}</p>
+    {t.detail&&<p className={"my-2 whitespace-pre-wrap break-words text-ink-dim "+(t.lane==='one'?'text-base':'text-xs')}>{t.detail}</p>}
     {t.source&&<Link className="text-xs text-signal" to={'/erm?'+new URLSearchParams({contact:t.source.contactId,note:t.source.noteId})}>Open E-CRM source note</Link>}
     {!!files?.length&&<ul className="my-2 space-y-1">{files.map(f=><li key={f.id}><a className="text-xs text-signal" href={planner.attachment(f.id)} download={f.name}>{f.name} ({Math.ceil(f.size/1024)} KB)</a></li>)}</ul>}
    </div>
@@ -282,7 +282,7 @@ export default function DailyPlanner(){
     </section>
     <div className="grid grid-cols-1 gap-4" aria-label="Task lanes">{lanes.map(l=>{
      const tasks=plan.tasks.filter(t=>t.lane===l);
-     return <section key={l} className={card+(l!=='backlog'?' border-signal/50 bg-signal/5':'')}><h2 className={l==='one'?'text-xl font-semibold text-signal':l!=='backlog'?'text-lg font-semibold text-signal':'text-base font-semibold'}>{laneLabels[l]}</h2><p className="text-xs text-ink-dim">{tasks.length?tasks.filter(t=>t.state==='done').length+' of '+tasks.length+' done':l==='one'?'Choose your most important result.':'No tasks here.'}</p><ul className="mt-2">{tasks.map(t=><TaskRow key={t.id} t={t} tasks={plan.tasks} files={plan.files[t.id]} work={plan.delegations[t.id]} send={send} reload={reload} fail={fail} projectsEnabled={modules?.includes('projects')??false}/>)}</ul></section>;
+     return <section key={l} className={card+(l!=='backlog'?' border-signal/50 bg-signal/5':'')}><h2 className={l==='one'?'text-[22px] font-semibold text-signal':l!=='backlog'?'text-lg font-semibold text-signal':'text-base font-semibold'}>{laneLabels[l]}</h2><p className={(l==='one'?'text-base':'text-xs')+' text-ink-dim'}>{tasks.length?tasks.filter(t=>t.state==='done').length+' of '+tasks.length+' done':l==='one'?'Choose your most important result.':'No tasks here.'}</p><ul className="mt-2">{tasks.map(t=><TaskRow key={t.id} t={t} tasks={plan.tasks} files={plan.files[t.id]} work={plan.delegations[t.id]} send={send} reload={reload} fail={fail} projectsEnabled={modules?.includes('projects')??false}/>)}</ul></section>;
     })}</div>
     <TimestampedNotes key={day} day={day} entries={plan.journal.entries} send={send}/>
     {!!plan.previouslyPlaced.length&&<section className={card}><h2 className="font-semibold">Previously planned here</h2><ul className="mt-2 space-y-1">{plan.previouslyPlaced.map(t=><li key={t.id} className="text-xs">{t.title} · {laneLabels[t.lane]} · moved to a different day</li>)}</ul></section>}
