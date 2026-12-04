@@ -252,3 +252,6 @@ it('uses the executive-reviewed contact identity for later evidence collection',
  store.save({...f.fields,email:'updated@example.test'},record.id,record.revision,record.sourceIds,record.linkedIds);
  scanner.saveFindings([relationshipFinding(source.id,quote,'updated@example.test')],[source.id]);expect(scanner.status(config).findings).toHaveLength(0);expect(scanner.status(config).relationshipEvidence).toHaveLength(1);
 });
+
+
+it('records the selected dismissal reason without accepting invalid values',()=>{const {scanner}=setup();scanner.ingest(item());const id=scanner.pending()[0].sourceId;scanner.saveFindings([suggestion(id)],[id]);const f=scanner.findings()[0];expect(()=>scanner.decide(f.id,f.revision,'dismiss',undefined,'Incorrect reason')).toThrow('valid dismissal');scanner.decide(f.id,f.revision,'dismiss',undefined,'Not Strategic');expect(scanner.findings()[0].dismissalReason).toBe('Not Strategic');expect(scanner.status(config).findings).toHaveLength(0);});

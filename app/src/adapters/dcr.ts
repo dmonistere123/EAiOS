@@ -1,12 +1,15 @@
+import type {DcrDismissalReason} from '../domain/dcrScanner';
 import type {DcrSnapshot,DcrFields,DcrRecord,DcrRequest,DcrArtifactPreview,DcrConnections,DcrSource,DcrWorkKind} from '../domain/dcr';
 import type {Approval,ApprovalDecision,AuditResult} from '../domain/types';
 async function request<T>(path='',body?:unknown):Promise<T>{const r=await fetch('/api/dcr'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const value=await r.json();if(!r.ok)throw Error(value.error??'DCR unavailable.');return value;}
 export const dcr={
+ importRecordSources:(recordId:string,revision:number,projectId:string)=>request<{imported:number;warnings:string[]}>('/findings/project-sources',{recordId,revision,projectId}),
+ importFindingSources:(id:string,revision:number,projectId:string)=>request<{imported:number;warnings:string[]}>('/findings/project-sources',{id,revision,projectId}),
  editFinding:(id:string,revision:number,fields:DcrFields)=>request('/findings/edit',{id,revision,fields}),
  saveFindingContact:(id:string,revision:number,contact:import('../domain/erm').ErmContactInput)=>request<import('../domain/erm').ErmContact>('/findings/contact',{id,revision,contact}),
  scan:()=>request('/scan',{}),
  pauseScan:(paused:boolean)=>request('/scan/pause',{paused}),
- decideFinding:(id:string,revision:number,decision:'confirm'|'dismiss',fields?:DcrFields)=>request('/findings/decide',{id,revision,decision,fields}),
+ decideFinding:(id:string,revision:number,decision:'confirm'|'dismiss',fields?:DcrFields,reason?:DcrDismissalReason)=>request('/findings/decide',{id,revision,decision,fields,reason}),
  snapshot:()=>request<DcrSnapshot>(),
  connections:()=>request<DcrConnections>('/connections'),
  previewArtifact:(id:string)=>request<DcrArtifactPreview>('/artifacts/preview',{id}),

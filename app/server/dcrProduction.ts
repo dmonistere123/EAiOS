@@ -1,3 +1,4 @@
+import {importFindingSources} from './dcrProjectSources.ts';
 import {saveRelationshipContact} from './dcrCrm.ts';
 import {scannerConfig,runScanner,confirmScannedFinding} from './dcrScanner.ts';
 import {DcrScannerStore} from './dcrScannerStore.ts';
@@ -99,6 +100,7 @@ export async function handleDcrProduction(req:IncomingMessage,res:ServerResponse
       let value:unknown;
       if(path==='/api/dcr/scan'){insist(scannerConfig(ctx),'Automatic scanning is not configured.',409);const scanner=new DcrScannerStore(store);insist(!scanner.get<boolean>('paused'),'Resume scanning before running a new scan.',409);void scanProductionDcr(ctx,true);value={ok:true};}
       else if(path==='/api/dcr/scan/pause'){insist(typeof input.paused==='boolean','Choose pause or resume.');const scanner=new DcrScannerStore(store);scanner.set('paused',input.paused);if(!input.paused)scanner.set('lastSlot','');value={ok:true};}
+      else if(path==='/api/dcr/findings/project-sources')value=await importFindingSources(ctx,new DcrScannerStore(store),input);
       else if(path==='/api/dcr/findings/edit')value=new DcrScannerStore(store).editRelationship(input.id,input.revision,input.fields);
       else if(path==='/api/dcr/findings/contact')value=saveRelationshipContact(ctx,new DcrScannerStore(store),input);
       else if(path==='/api/dcr/findings/decide')value=await confirmScannedFinding(ctx,new DcrScannerStore(store),input);

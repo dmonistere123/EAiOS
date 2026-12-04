@@ -1,7 +1,8 @@
 import {relationshipGroup} from './dcrRelationshipIdentity.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import {DcrStore,fields,insist} from './dcrStore.ts';
-import type {DcrFinding,ScanInput,ScanRun,ScannerConfig,ScannerStatus} from '../src/domain/dcrScanner.ts';
+import {dismissalReasons} from '../src/domain/dcrScanner.ts';
+import type {DcrFinding,ScanInput,ScanRun,ScannerConfig,ScannerStatus,DcrDismissalReason} from '../src/domain/dcrScanner.ts';
 import {blankDcr,type DcrCitation,type DcrFields} from '../src/domain/dcr.ts';
 export const scanHash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const normalize=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
@@ -160,9 +161,9 @@ export class DcrScannerStore {
   const value=fields(input);insist(f.fields.kind==='relationship'&&value.kind==='relationship','Choose a detected relationship.');
   const next={...f,fields:value,revision:f.revision+1,updatedAt:new Date().toISOString()};this.update(next);this.store.audit(f.id,'relationship_edited','Executive updated detected relationship');return next;
  });}
- decide(id:string,revision:number,decision:'confirm'|'dismiss',input?:unknown){return this.store.transaction(()=>{
+ decide(id:string,revision:number,decision:'confirm'|'dismiss',input?:unknown,reason?:unknown){return this.store.transaction(()=>{
   const f=this.findings().find(x=>x.id===id);insist(f&&f.revision===revision&&f.state==='detected'&&!f.mergedInto,'This detected item changed. Refresh and review it again.',409);
-  if(decision==='dismiss'){this.update({...f,state:'dismissed',revision:f.revision+1});return {ok:true};}
+  if(decision==='dismiss'){insist(reason===undefined||dismissalReasons.includes(reason as DcrDismissalReason),'Choose a valid dismissal reason.');this.update({...f,state:'dismissed',...(reason?{dismissalReason:reason as DcrDismissalReason}:{}),revision:f.revision+1,updatedAt:new Date().toISOString()});this.store.audit(f.id,'scanner_dismissed',typeof reason==='string'?reason:'No reason supplied');return {ok:true};}
   const available=new Set(this.store.availableSources().map(s=>s.id));
   const sourceIds=f.fields.kind==='relationship'?f.sourceIds.filter(id=>available.has(id)).slice(0,8):f.sourceIds;
   insist(sourceIds.length>0,'Source evidence is no longer available.');sourceIds.forEach(id=>this.store.source(id));const value=fields(input??f.fields);insist(value.kind===f.fields.kind,'Keep the detected category or create a separate record.');
