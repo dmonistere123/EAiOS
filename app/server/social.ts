@@ -126,8 +126,10 @@ export function editSocial(root: string, id: string, body: Record<string, unknow
     const p = readSocialPost(db,id);
     if (p.revision !== body.revision) throw new SocialError(409,'This post changed. Reload it before saving.');
     if (p.status === 'published' || p.status === 'archived') throw new SocialError(409,'History is read-only.');
-    cancelSocialForEdit(db,p);
-    p.publicationError=undefined;
+    // An uncertain send is finished but unconfirmed. Archiving hides it without
+    // changing the publication job or allowing another attempt.
+    const archiveUncertain = p.status === 'uncertain' && body.action === 'archive';
+    if (!archiveUncertain) { cancelSocialForEdit(db,p); p.publicationError=undefined; }
     if (body.action === 'review') {
       const limit = SOCIAL_LIMITS[p.network];
       if (socialCopyLength(p.copy,p.network)>limit) throw new SocialError(409, `Shorten this ${p.network} draft to ${limit} characters before marking it ready. Your draft is saved.`);

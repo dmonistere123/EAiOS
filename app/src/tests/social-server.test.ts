@@ -82,4 +82,5 @@ it('publishes only a current approved snapshot and never repeats an uncertain se
  decideSocialApproval(c.dataRoot,job.id,{decision:'approved',reviewVersion:job.fingerprint},due-1000);
  await runSocialPublishing(c,provider,due);await runSocialPublishing(c,provider,due+30000);
  expect(provider.publish).toHaveBeenCalledTimes(1);expect(socialBoard(c.dataRoot).posts[0].status).toBe('uncertain');
+ const uncertain=socialBoard(c.dataRoot).posts[0];expect(()=>editSocial(c.dataRoot,uncertain.id,{...uncertain,action:'edit'})).toThrow('uncertain');const archived=editSocial(c.dataRoot,uncertain.id,{...uncertain,action:'archive'});expect(archived.status).toBe('archived');expect(archived.publicationError).toBe(uncertain.publicationError);await runSocialPublishing(c,provider,due+60000);expect(provider.publish).toHaveBeenCalledTimes(1);expect(socialArchive(socialBoard(c.dataRoot).posts)).toContainEqual(archived);
 });
