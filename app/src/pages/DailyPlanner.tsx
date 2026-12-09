@@ -8,6 +8,7 @@ import { dayRatings, laneLabels, lanes, localDay, quickHits, repeatLabels, share
 import type { DayPlan, Journal, Lane, PreviewDelegation, Task, TimeEntry } from '../domain/planner';
 import { usePageRail } from '../state/rail';
 import {TimeTracking} from '../components/TimeTracking';
+import {QuickProject} from '../components/QuickProject';
 const noRail:never[]=[];
 const button='rounded-lg border border-edge px-3 py-2 text-xs hover:border-signal/50 disabled:opacity-50';
 const primary=button+' bg-signal/10 text-signal font-semibold';
@@ -257,7 +258,8 @@ export default function DailyPlanner(){
     <section className={card}><h2 className="mb-3 text-base font-semibold">Quick capture</h2><Capture key={day} on={day} tasks={plan.tasks} send={send}/></section>
     {crm&&<details className={card} open={params.get('source')==='sample-crm'}><summary className="cursor-pointer text-sm text-signal">{plannerPreviewEnabled?'Add a sample E-CRM follow-up':'Add this E-CRM follow-up'}</summary><div className="mt-3"><p className="mb-2 text-xs text-ink-dim">{crm.title} · {plannerPreviewEnabled?'synthetic source':'linked to the saved E-CRM note'}.</p><Capture key={day+'-crm'} on={day} tasks={plan.tasks} send={send} source={crm}/></div></details>}
     <section className="flex flex-wrap items-center gap-2" aria-label="Plan actions">
-     <TimeTracking key={day} compact initialDate={day}/>
+     <TimeTracking key={day} compact initialDate={day} allowProjectCreate={modules.includes('projects')}/>
+     {modules.includes('projects')&&<QuickProject/>}
      <button className={button} onClick={exportShareable}>Export Shareable Tasks</button>
      <button className={button} onClick={async()=>{const next=shiftDay(day,1);if(await send({op:'carry',from:day,to:next}))setDay(next);}}>Plan Tomorrow</button>
      {plan.previousOpen&&<button className={button} onClick={()=>void send({op:'carry',from:plan.previousOpen?.day,to:day})}>Bring forward open tasks from {plan.previousOpen.day} ({plan.previousOpen.count})</button>}
