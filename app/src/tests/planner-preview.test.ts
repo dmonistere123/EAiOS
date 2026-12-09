@@ -138,6 +138,16 @@ describe('2EP-owned Planner',()=>{
   run(s,{op:'delegate-decide',id:t.id,revision:t.revision,workId:w2.id,accept:true});
   expect(s.day('executive',day).tasks[0].state).toBe('done');
  }));
+ it('keeps existing client-only entries and saves project-only or combined time on the chosen date',()=>sample(s=>{
+  const client=run(s,{op:'client',name:'Sample client'}) as {id:string};
+  const projectId=unique(42),base={op:'time',day:'2026-12-03',started:'13:15',ended:'14:45',timezone:'America/Chicago'};
+  run(s,{...base,clientId:client.id});
+  run(s,{...base,projectId,projectName:'Example project'});
+  run(s,{...base,clientId:client.id,projectId,projectName:'Example project'});
+  expect(s.ranges('executive','2026-12-01','time')).toEqual(expect.arrayContaining([expect.objectContaining({clientName:'Sample client'}),expect.objectContaining({projectId,projectName:'Example project',clientName:'',seconds:5400}),expect.objectContaining({projectId,clientName:'Sample client'})]));
+  expect(s.day('executive','2026-12-03').clients).toEqual([client]);
+  expect(()=>run(s,base)).toThrow('Choose a project or client');
+ }));
  it('keeps historical client names and exact seconds, handles Central dates around DST',()=>sample(s=>{
   expect(shiftDay('2026-03-08',1)).toBe('2026-03-09');
   expect(validPlannerDate('2026-02-29')).toBe(false);

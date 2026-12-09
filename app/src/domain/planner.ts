@@ -17,7 +17,7 @@ export interface Task {
 export const dayRatings = {great:"Great Day",good:"Good Day",difficult:"Difficult Day"} as const;
 export type DayRating = keyof typeof dayRatings;
 export interface Journal {notes:string; entries:{id:string; at:string; text:string}[]; hits:string[]; gratitude:string; reflection:string; legacy:string; rating:DayRating|number|null; revision:number}
-export interface TimeEntry {id:string; day:string; clientId:string; clientName:string; started:string; ended:string; timezone?:string; seconds:number; notes:string}
+export interface TimeEntry {id:string; day:string; clientId:string; clientName:string; projectId?:string; projectName?:string; started:string; ended:string; timezone?:string; seconds:number; notes:string}
 export interface Client {id:string; name:string}
 export interface Attachment {id:string; name:string; size:number; sha256:string}
 export interface PreviewDelegation {id:string; recipient:"ally"|"human"; objective:string; expected:string; context:string[]; fileNames:string[]; state:"pending"|"review"|"accepted"|"rejected"; result:string}

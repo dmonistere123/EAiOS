@@ -7,6 +7,7 @@ import { plannerPreviewEnabled, planner, PlannerRequestError } from '../adapters
 import { dayRatings, laneLabels, lanes, localDay, quickHits, repeatLabels, shareableTaskCsv, shiftDay, validPlannerDate } from '../domain/planner';
 import type { DayPlan, Journal, Lane, PreviewDelegation, Task, TimeEntry } from '../domain/planner';
 import { usePageRail } from '../state/rail';
+import {TimeTracking} from '../components/TimeTracking';
 const noRail:never[]=[];
 const button='rounded-lg border border-edge px-3 py-2 text-xs hover:border-signal/50 disabled:opacity-50';
 const primary=button+' bg-signal/10 text-signal font-semibold';
@@ -185,25 +186,7 @@ function TimestampedNotes({day,entries,send}:{day:string;entries:Journal['entrie
   {entries.length?<ul className="space-y-2" aria-label="Timestamped notes for this day">{entries.map(e=><li className="flex flex-wrap items-start justify-between gap-2 border-t border-edge pt-2 text-xs" key={e.id}><div className="min-w-0 flex-1"><time className="text-ink-faint" dateTime={e.at}>{new Date(e.at).toLocaleString()}</time><p className="whitespace-pre-wrap break-words">{e.text}</p></div><button className={button} onClick={()=>{if(window.confirm('Remove this timestamped note from this day?'))void send({op:'journal-remove',day,id:e.id});}}>Remove note</button></li>)}</ul>:<p className="text-xs text-ink-dim">No timestamped notes yet.</p>}
  </section>;
 }
-function TimePanel({plan,day,send}:{plan:DayPlan;day:string;send:Command}){
- const [clientId,setClient]=useState(''),[name,setName]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[notes,setNotes]=useState('');
- const [rename,setRename]=useState(false);
- return <section className={card}><h2 className="text-base font-semibold">Private time entries</h2><p className="text-xs text-ink-dim">{hours(plan.time.reduce((n,e)=>n+e.seconds,0))} logged for this day.</p>
-  <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async e=>{e.preventDefault();if(await send({op:'time',day,clientId,started:start,ended:end,notes,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})){setStart('');setEnd('');setNotes('');}}}>
-   <label className="text-xs">Client<select required aria-label="Client" className={input} value={clientId} onChange={e=>setClient(e.target.value)}><option value="">Choose a client</option>{plan.clients.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
-   <label className="text-xs">Start<input className={input} type="time" required value={start} onChange={e=>setStart(e.target.value)}/></label>
-   <label className="text-xs">End<input className={input} type="time" required value={end} onChange={e=>setEnd(e.target.value)}/></label>
-   <label className="min-w-36 flex-1 text-xs">Time entry notes<input className={input} value={notes} onChange={e=>setNotes(e.target.value)}/></label><button className={primary}>Log time</button>
-  </form>
-  <form className="mt-2 flex items-end gap-2" onSubmit={async e=>{e.preventDefault();if(await send({op:'client',name,...(rename?{id:clientId}:{})})){setName('');setRename(false);}}}>
-   <label className="text-xs">{rename?'Rename selected client':'New client name'}<input className={input} required value={name} onChange={e=>setName(e.target.value)} maxLength={140}/></label>
-   <button className={button}>{rename?'Rename':'Create client'}</button>
-   {clientId&&<button className={button} type="button" onClick={()=>{setRename(!rename);setName('');}}>{rename?'Cancel':'Rename selected client'}</button>}
-  </form>
-  <ul className="mt-3 space-y-2">{plan.time.map(e=><li className="border-t border-edge pt-2 text-xs" key={e.id}>{e.clientName} · {e.started}–{e.ended} · {hours(e.seconds)}{e.notes?' · '+e.notes:''}</li>)}</ul>
- </section>;
-}
-const viewNames={day:'Day plan',upcoming:'Upcoming',history:'Past days',archive:'Archived tasks','archived-days':'Archived days',time:'Monthly time'} as const;
+const viewNames={day:'Day plan',upcoming:'Upcoming',history:'Past days',archive:'Archived tasks','archived-days':'Archived days'} as const;
 type View=keyof typeof viewNames;
 type Crm={contactId:string;noteId:string;title:string};
 export default function DailyPlanner(){
@@ -261,9 +244,7 @@ export default function DailyPlanner(){
   window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   setMessage('Shareable tasks exported. Journal, task notes, and files were excluded.');
  }
- const today=localDay(),monthly=rows.filter((e):e is TimeEntry=>typeof e==='object'&&'seconds' in e);
- const grouped=new Map<string,{name:string;seconds:number}>();
- for(const e of monthly){const row=grouped.get(e.clientId);grouped.set(e.clientId,{name:row?.name??e.clientName,seconds:(row?.seconds??0)+e.seconds});}
+ const today=localDay();
  return <div className="max-w-6xl space-y-5 pb-7">
   <header className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-signal">{plannerPreviewEnabled?'Private preview · test data only':'Your daily plan'}</p><h1 className="mt-1 text-2xl font-semibold">Daily Planner</h1><p className="mt-1 text-sm text-ink-dim">What am I choosing to accomplish?</p></div>{plannerPreviewEnabled&&session&&<button className={button} onClick={()=>void planner.signOut().then(()=>{setSession(null);setPending(null);setMessage('');setError('');}).catch(fail)}>Sign out of Planner</button>}</header>
   {error&&<p role="alert" className="rounded-lg border border-warn/40 p-3 text-sm text-warn">{error}</p>}
@@ -276,6 +257,7 @@ export default function DailyPlanner(){
     <section className={card}><h2 className="mb-3 text-base font-semibold">Quick capture</h2><Capture key={day} on={day} tasks={plan.tasks} send={send}/></section>
     {crm&&<details className={card} open={params.get('source')==='sample-crm'}><summary className="cursor-pointer text-sm text-signal">{plannerPreviewEnabled?'Add a sample E-CRM follow-up':'Add this E-CRM follow-up'}</summary><div className="mt-3"><p className="mb-2 text-xs text-ink-dim">{crm.title} · {plannerPreviewEnabled?'synthetic source':'linked to the saved E-CRM note'}.</p><Capture key={day+'-crm'} on={day} tasks={plan.tasks} send={send} source={crm}/></div></details>}
     <section className="flex flex-wrap items-center gap-2" aria-label="Plan actions">
+     <TimeTracking key={day} compact initialDate={day}/>
      <button className={button} onClick={exportShareable}>Export Shareable Tasks</button>
      <button className={button} onClick={async()=>{const next=shiftDay(day,1);if(await send({op:'carry',from:day,to:next}))setDay(next);}}>Plan Tomorrow</button>
      {plan.previousOpen&&<button className={button} onClick={()=>void send({op:'carry',from:plan.previousOpen?.day,to:day})}>Bring forward open tasks from {plan.previousOpen.day} ({plan.previousOpen.count})</button>}
@@ -287,10 +269,8 @@ export default function DailyPlanner(){
     <TimestampedNotes key={day} day={day} entries={plan.journal.entries} send={send}/>
     {!!plan.previouslyPlaced.length&&<section className={card}><h2 className="font-semibold">Previously planned here</h2><ul className="mt-2 space-y-1">{plan.previouslyPlaced.map(t=><li key={t.id} className="text-xs">{t.title} · {laneLabels[t.lane]} · moved to a different day</li>)}</ul></section>}
     {isNarrow&&<details className={card}><summary className="cursor-pointer font-semibold">Daily Journal</summary><div className="mt-4"><JournalPanel key={day} journal={plan.journal} day={day} saveJournal={saveJournal}/></div></details>}
-    <TimePanel key={day+"-time"} plan={plan} day={day} send={send}/>
     {!!plan.scheduled?.length&&<section className={card}><h2 className="font-semibold">Scheduled</h2><ul className="mt-2 space-y-2">{plan.scheduled.map(t=><li key={t.id} className="flex flex-wrap items-center gap-2 text-xs"><span>{t.day} · {t.title} · {laneLabels[t.lane]}{t.parentId?' · Follow-up':''}</span><button className={button} onClick={()=>selectDay(t.day)}>Open day</button></li>)}</ul></section>}
-   </>:<section className={card}><h2 className="text-base font-semibold">{viewNames[view]}{view==='time'?' · '+day.slice(0,7):''}</h2>
-    {view==='time'&&<><p className="text-sm text-signal">{hours(monthly.reduce((s,e)=>s+e.seconds,0))} total</p><ul className="my-3 space-y-1">{[...grouped.values()].map((c,i)=><li className="text-sm" key={i}>{c.name}: {hours(c.seconds)}</li>)}</ul></>}
+   </>:<section className={card}><h2 className="text-base font-semibold">{viewNames[view]}</h2>
     {view==='history'&&<button className={button+' mt-2'} onClick={()=>{const year=Number(today.slice(0,4))-1;if(window.confirm('Archive daily plans for '+year+'? Nothing will be deleted.'))void send({op:'archive-year',year});}}>Archive prior year</button>}
     {!rows.length&&<p className="mt-2 text-xs text-ink-dim">No records in this view.</p>}
     <ul className="mt-2 space-y-2">{rows.map(r=>typeof r==='string'?<li key={r}><button className={button} onClick={()=>{selectDay(r);setView('day');}}>{r}</button></li>:'seconds' in r?<li className="border-t border-edge pt-2 text-sm" key={r.id}>{r.day} · {r.clientName} · {r.started}–{r.ended} · {hours(r.seconds)}{r.notes?' · '+r.notes:''}</li>:<li className="flex flex-wrap items-center gap-2 border-t border-edge pt-2 text-sm" key={r.id}><span>{r.day} · {r.title} · {laneLabels[r.lane]}{r.parentId?' · Follow-up':''}</span>{view==='archive'?<button className={button} onClick={()=>void send({op:'restore',id:r.id,revision:r.revision,lane:'backlog'})}>Restore to Backlog</button>:<button className={button} onClick={()=>{selectDay(r.day);setView('day');}}>Open day</button>}</li>)}</ul>

@@ -13,6 +13,7 @@ type Body={body:string};
 const parse=<T>(r:unknown)=>JSON.parse((r as Body).body) as T;
 const id=()=>randomUUID();
 const stamp=()=>new Date().toISOString();
+const projectOnlyClient='__project_time_without_client__';
 const digest=(s:string|Uint8Array)=>createHash('sha256').update(s).digest('hex');
 const invalid=(message:string):never=>{throw new PlannerError(400,message);};
 const absent=():never=>{throw new PlannerError(404,'Record not found.');};
@@ -115,7 +116,7 @@ export class PlannerStore {
    const previous=[...new Map(previouslyPlaced.filter(t=>!currentIds.has(t.id)).reverse().map(t=>[t.id,t])).values()];
    const previousOpen=db.prepare("SELECT day, COUNT(*) AS count FROM tasks WHERE owner=? AND day<? AND json_extract(body,'$.archived')=0 AND json_extract(body,'$.state')<>'done' GROUP BY day ORDER BY day DESC LIMIT 1").get(owner,day) as DayPlan['previousOpen'];
    const scheduled=db.prepare("SELECT body FROM tasks WHERE owner=? AND day>? AND json_extract(body,'$.archived')=0 AND json_extract(body,'$.state')<>'done' ORDER BY day, id LIMIT 50").all(owner,day).map(parse<Task>);
-   return {tasks,previouslyPlaced:previous,files,delegations,previousOpen,scheduled,journal:this.readJournal(db,owner,day),time:db.prepare('SELECT body FROM time_entries WHERE owner=? AND day=? ORDER BY json_extract(body,\'$.started\')').all(owner,day).map(parse<TimeEntry>),clients:db.prepare('SELECT body FROM clients WHERE owner=? ORDER BY name_key').all(owner).map(parse<Client>)};
+   return {tasks,previouslyPlaced:previous,files,delegations,previousOpen,scheduled,journal:this.readJournal(db,owner,day),time:db.prepare('SELECT body FROM time_entries WHERE owner=? AND day=? ORDER BY json_extract(body,\'$.started\')').all(owner,day).map(parse<TimeEntry>),clients:db.prepare('SELECT body FROM clients WHERE owner=? AND id<>? ORDER BY name_key').all(owner,projectOnlyClient).map(parse<Client>)};
   });
  }
  private historyDates(db:DatabaseSync,owner:string,before:string){
@@ -207,7 +208,12 @@ export class PlannerStore {
    db.prepare('INSERT INTO clients VALUES(?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET name_key=excluded.name_key,body=excluded.body').run(owner,clientId,key,JSON.stringify(client));return client;
   }
   if(op==='time'){
-   const day=date(a.day),clientId=line(a.clientId,80,true),r=db.prepare('SELECT body FROM clients WHERE owner=? AND id=?').get(owner,clientId);
+   const day=date(a.day),projectId=a.projectId?line(a.projectId,80,true):'',projectName=a.projectName?line(a.projectName,180,true):'';
+   if(projectId&&!/^[a-f0-9-]{36}$/i.test(projectId))return invalid('Choose a valid project.');
+   if(Boolean(projectId)!==Boolean(projectName))return invalid('Choose a valid project.');
+   const clientId=a.clientId?line(a.clientId,80,true):projectOnlyClient;
+   if(clientId===projectOnlyClient){if(!projectId)return invalid('Choose a project or client.');db.prepare('INSERT OR IGNORE INTO clients VALUES(?,?,?,?)').run(owner,projectOnlyClient,'__project_time_without_client__',JSON.stringify({id:projectOnlyClient,name:'No client'}));}
+   const r=db.prepare('SELECT body FROM clients WHERE owner=? AND id=?').get(owner,clientId);
    if(!r)return absent();
    const tc=(x:unknown)=>{const s=line(x,8,true);if(!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(s))return invalid('Enter valid start and end times.');const [h,m,z=0]=s.split(':').map(Number);return {s,v:h*3600+m*60+z};};
    const start=tc(a.started),end=tc(a.ended),timezone=line(a.timezone??'UTC',100,true);
@@ -226,7 +232,7 @@ export class PlannerStore {
    };
    const seconds=(instant(end.v)-instant(start.v))/1000;
    if(end.v<=start.v||seconds<=0||seconds>86400)return invalid('End time must be after start time on the same day.');
-   const entry:TimeEntry={id:id(),day,clientId,clientName:parse<Client>(r).name,started:start.s,ended:end.s,timezone,seconds,notes:line(a.notes??'',8000)};
+   const entry:TimeEntry={id:id(),day,clientId,clientName:clientId===projectOnlyClient?'':parse<Client>(r).name,...(projectId?{projectId,projectName}:{}),started:start.s,ended:end.s,timezone,seconds,notes:line(a.notes??'',8000)};
    db.prepare('INSERT INTO time_entries VALUES(?,?,?,?,?)').run(owner,entry.id,day,clientId,JSON.stringify(entry));return entry;
   }
   if(!['edit','place','state','follow','archive','restore','order','delegate','mock-deliver','delegate-decide'].includes(String(op)))return invalid('Unknown Planner action.');

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ERM_OWNER } from './ermStore.ts';
 import { validPlannerDate } from '../src/domain/planner.ts';
 import { PlannerError, PlannerStore } from './plannerStore.ts';
+import {ProjectStore} from './projectStore.ts';
 
 import { moduleConfig } from './modules.ts';
 import type { ApiContext } from './httpApi.ts';
@@ -67,6 +68,10 @@ export async function handlePlannerApi(req:IncomingMessage,res:ServerResponse,ct
     let action:Record<string,unknown>;
     try{action=JSON.parse(raw.toString('utf8'));if(!action||Array.isArray(action)||typeof action!=='object')throw Error();}
     catch{throw new PlannerError(400,'Invalid Planner command.');}
+    if(action.op==='time'&&action.projectId){
+     if(!baseModules().enabled.includes('projects'))throw new PlannerError(409,'Projects is not available.');
+     const projects=new ProjectStore(root);try{const project=projects.get(String(action.projectId));if(!project||project.archivedAt)throw new PlannerError(409,'Choose an active project.');action.projectName=project.title;}finally{projects.close();}
+    }
     if(['delegate','mock-deliver','delegate-decide'].includes(String(action.op)))throw new PlannerError(403,'The simulated preview actions are not enabled in production.');
     if(action.op==='crm'){
      const source=readCrmFollowUp(baseModules().enabled.includes('erm')?root:undefined,action.contactId,action.noteId);
