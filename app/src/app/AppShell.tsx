@@ -300,6 +300,7 @@ export default function AppShell() {
             <WorkspaceNavigation modules={modules} collapsed={navCollapsed} pending={pending} onNavigate={() => setMobileExpanded(false)}
               onExpand={() => { setPrefs(p => ({ ...p, leftCollapsed: false })); setMobileExpanded(true); }} />
           </div>
+          {!navCollapsed && <div className="ally-sidebar-figure" aria-hidden="true"><img src="/ally-superhero.png" alt="" /></div>}
           <button
             onClick={() => viewportWidth < 640 ? setMobileExpanded(v => !v) : setPrefs(p => ({ ...p, leftCollapsed: !p.leftCollapsed }))}
             aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}

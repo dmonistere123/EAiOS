@@ -324,3 +324,31 @@ nav[aria-label="Primary"]::before {
 .staff-photo-ally { background-image:url('/ally-concept.png'); background-size:617% 349%; background-position:43.3% 10.4%; }
 .staff-orbit-avatar:has(.staff-photo) { overflow:hidden; }
 .staff-delegation-avatar:has(.staff-photo) { overflow:hidden; }
+
+/* Today focus and superhero navigation, following the approved concept. */
+@theme { --color-canvas:#fbf8fc; --color-canvas-raised:#fff; --color-canvas-overlay:#f2ecf8; --color-edge:#dfd5e9; --color-signal:#6811ad; --color-signal-dim:#4e0b83; --color-ink:#1d1031; --color-ink-dim:#635774; --color-ink-faint:#796c87; }
+.product-header { background:linear-gradient(105deg,#1a0a2a,#2a103b 56%,#1b0b2c); }
+nav[aria-label="Primary"] { background:radial-gradient(ellipse 125% 35% at -15% 95%,#9c64df55 0%,transparent 66%),radial-gradient(ellipse 150% 26% at 100% 106%,#a65ee048 0%,transparent 65%),linear-gradient(162deg,#1d0d30 0%,#1b0d2d 60%,#301346 100%); }
+.workspace-link.is-active { background:#702aa5; color:#fff; box-shadow:inset 3px 0 #d6b0ff; }
+.eaios-ticker { background:#1c0a2e; }
+.ally-sidebar-figure { flex:none; height:clamp(120px,24vh,250px); min-height:0; display:flex; align-items:end; justify-content:center; overflow:hidden; pointer-events:none; }
+.ally-sidebar-figure img { display:block; height:100%; max-width:95%; object-fit:contain; object-position:center bottom; }
+@media(max-height:850px),(max-width:639px) { .ally-sidebar-figure { display:none; } }
+.today-focus { border:1px solid #d8c5ec; border-radius:14px; padding:22px; background:radial-gradient(ellipse at 90% 110%,#dec4f2 0%,transparent 43%),linear-gradient(112deg,#f3e9fa,#f8f2fb); box-shadow:0 4px 14px #4b24630b; }
+.today-focus-eyebrow { color:#6811ad; font-size:12px; font-weight:750; letter-spacing:.05em; text-transform:uppercase; }
+.today-focus-heading { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px; }
+.today-focus-heading h2 { color:#1d1031; font-size:clamp(22px,2.2vw,32px); line-height:1.2; font-weight:700; overflow-wrap:anywhere; }
+.today-focus-state { color:#5c1599; background:#e7d1f9; border-radius:999px; padding:5px 11px; font-size:11px; font-weight:700; text-transform:uppercase; }
+.today-focus-subtitle,.today-focus-message { color:#5c496c; font-size:13px; margin-top:6px; }
+.today-focus-action { display:inline-flex; margin-top:15px; padding:9px 14px; border-radius:8px; background:#6811ad; color:#fff; font-size:12px; font-weight:650; }
+.today-focus-action:hover { background:#521089; }
+.today-focus-decision { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; border-top:1px solid #d8c5e7; margin-top:18px; padding-top:14px; color:#35203f; font-size:12px; }
+.today-focus-decision strong { text-transform:uppercase; }
+.today-focus-decision a { border:1px solid #b991d6; color:#6811ad; border-radius:7px; padding:7px 12px; font-weight:650; }
+.today-plan h2 { font-size:16px; font-weight:700; margin-bottom:10px; }
+.today-plan-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.today-plan-grid > div { border:1px solid #e1d5eb; border-radius:10px; background:#f8f3fb; padding:13px 15px; }
+.today-plan-grid span,.today-plan-grid strong { display:block; }
+.today-plan-grid span { font-size:13px; font-weight:700; }
+.today-plan-grid strong { margin-top:5px; font-size:12px; font-weight:400; color:#635774; }
+@media(max-width:420px) { .today-plan-grid { grid-template-columns:1fr; } }
