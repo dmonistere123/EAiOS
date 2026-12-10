@@ -357,3 +357,19 @@ nav[aria-label="Primary"] { background:radial-gradient(ellipse 125% 35% at -15% 
 .today-plan-grid span { font-size:13px; font-weight:700; }
 .today-plan-grid strong { margin-top:5px; font-size:12px; font-weight:400; color:#635774; }
 @media(max-width:420px) { .today-plan-grid { grid-template-columns:1fr; } }
+
+/* Staff portraits: three additional specialists and a larger orbital view. */
+.staff-photo-local-llama,.staff-photo-dev,.staff-photo-reach { background-image:url('/staff-cyborgs-extra.png'); background-size:300% 100%; }
+.staff-photo-local-llama { background-position:0 50%; }
+.staff-photo-dev { background-position:50% 50%; }
+.staff-photo-reach { background-position:100% 50%; }
+.staff-orbit-avatar { width:60px; height:60px; }
+.staff-orbit-hub .staff-orbit-avatar { width:95px; height:95px; }
+.staff-human .staff-delegation-avatar { overflow:hidden; }
+.staff-human-photo { display:block; width:100%; height:100%; object-fit:cover; object-position:center 32%; }
+
+.ally-concept-voice { width:100%; max-width:34rem; }
+.voice-portrait-controls:has(.voice-portrait-start):not(:has([role="alert"])) { height:0; overflow:hidden; }
+.voice-portrait-start { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+.voice-portrait-controls { font-size:12px; }
+.voice-portrait-controls > div { justify-content:center; }

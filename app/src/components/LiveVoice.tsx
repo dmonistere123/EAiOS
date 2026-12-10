@@ -11,7 +11,7 @@ export function voicePrompt(fragments: LiveTranscriptFragment[]): string {
  return [...turns].reverse().find(t=>t.speaker==='user')?.text.trim().slice(0,12000) ?? '';
 }
 const terminal=(row:RequestView)=>['completed','recovered','cancelled','interrupted'].includes(row.state);
-export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted}:{adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
+export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted,portraitMode=false}:{portraitMode?:boolean;adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
  const [state,setState]=useState('off');const [error,setError]=useState('');const [captions,setCaptions]=useState<LiveTranscriptFragment[]>([]);const [muted,setMuted]=useState(false);
  const session=useRef<VoiceLiveSession|null>(null);const generation=useRef(0);const binding=useRef<AssistantConversation|null>(null);
  const latest=useRef({conversation,history,disabled,onStart,onAccepted});latest.current={conversation,history,disabled,onStart,onAccepted};
@@ -75,15 +75,15 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
    await live.start(toLiveHistory(turns));
   } catch(e){if(generation.current===epoch){setError(e instanceof Error?e.message:'Could not start voice.');stop();}}
  }
- return <div className="rounded-lg border border-edge bg-canvas p-3">
+ return <div className={portraitMode ? "voice-portrait-controls" : "rounded-lg border border-edge bg-canvas p-3"}>
   <div className="flex flex-wrap items-center gap-3">
-   {state==='off'?<button type="button" disabled={disabled} onClick={()=>void start()} className="rounded-lg bg-signal px-3 py-2 text-sm font-semibold text-canvas disabled:opacity-50">Start voice mode</button>:<>
+   {state==='off'?<button type="button" disabled={disabled} onClick={()=>void start()} className={portraitMode ? "voice-portrait-start" : "rounded-lg bg-signal px-3 py-2 text-sm font-semibold text-canvas disabled:opacity-50"}>Start voice mode</button>:<>
     <button type="button" onClick={stop} className="rounded-lg border border-risk px-3 py-2 text-sm">End voice mode</button>
     <button type="button" onClick={()=>{session.current?.setMuted(!muted);setMuted(!muted);}} className="text-sm text-signal">{muted?'Unmute microphone':'Mute microphone'}</button>
     <span role="status" className="text-xs text-ink-dim">{muted?'Microphone muted':state==='connecting'?'Connecting…':state==='working'?'Working on your request…':state==='speaking'?`${AGENT_NAME} is speaking`:'Listening — you can speak naturally'}</span>
    </>}
   </div>
-  {state==='off'&&<p className="mt-2 text-xs text-ink-dim">Uses your Hermes live voice settings. Spoken work requests use the same approvals as typed requests.</p>}
+  {state==='off'&&!portraitMode&&<p className="mt-2 text-xs text-ink-dim">Uses your Hermes live voice settings. Spoken work requests use the same approvals as typed requests.</p>}
   {error&&<p role="alert" className="mt-2 text-xs text-risk">{error}</p>}
   {captions.length>0&&<details className="mt-2 text-xs text-ink-dim"><summary>Live captions</summary><div className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap">{captions.map((c,i)=><span key={i}>{i===0||captions[i-1].speaker!==c.speaker?`\n${c.speaker==='user'?'You':`${AGENT_NAME}`}: `:''}{c.text}</span>)}</div><p>Work requests and answers are saved in the chat. These live captions last until the next voice session.</p></details>}
  </div>;

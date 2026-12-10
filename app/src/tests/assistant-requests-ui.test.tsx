@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AssistantRequests } from '../components/AssistantRequests';
 import type { RequestView } from '../domain/assistantRequest';
@@ -173,4 +173,13 @@ it('prefills an insights discussion without sending or restoring an old conversa
  fireEvent.click(screen.getByText('Send'));await act(async()=>{});
  expect(api.createAssistantRequest).toHaveBeenCalledWith('Discuss a two-week delegation trial',[],undefined);
  view.unmount();
+});
+
+it('places live voice controls at the portrait rather than inside the conversation', async () => {
+  api.listAssistantRequests.mockResolvedValue([]);
+  const target = document.createElement('div'); document.body.append(target);
+  const view = render(<AssistantRequests selection={null} voiceTarget={target} />); await act(async () => {});
+  expect(within(target).getByText('Start voice mode')).toBeInTheDocument();
+  expect(within(view.container).queryByText('Start voice mode')).not.toBeInTheDocument();
+  view.unmount(); target.remove();
 });

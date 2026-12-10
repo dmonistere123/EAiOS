@@ -4,7 +4,7 @@ import type { Agent } from '../domain/types';
 export function StaffAvatar({ agent, hub = false }: { agent: Agent; hub?: boolean }) {
   if (hub) return <span className="staff-photo staff-photo-ally" aria-hidden="true" />;
   const profile = `${agent.id} ${agent.name}`.toLowerCase();
-  const portrait = ['scout', 'sentinel', 'quill', 'ledger'].find(name => new RegExp(`\\b${name}\\b`).test(profile));
+  const portrait = ['local-llama', 'dev', 'reach', 'scout', 'sentinel', 'quill', 'ledger'].find(name => new RegExp(`\\b${name}\\b`).test(profile));
   if (portrait) return <span className={`staff-photo staff-photo-${portrait}`} aria-hidden="true" />;
   const role = `${agent.id} ${agent.role}`.toLowerCase();
   const glyph = /research|scout|search/.test(role) ? 'research'

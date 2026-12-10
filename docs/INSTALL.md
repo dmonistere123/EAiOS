@@ -336,6 +336,6 @@ Full includes E-CRM and Core keeps it optional. DCR remains a private pilot.
 Use the v0.1.24 installer commands above with `v0.1.25` in each URL and branch
 argument, or install v0.1.25 through Settings → App Settings on existing machines.
 
-## v0.1.29 installer and updater
+## v0.1.30 installer and updater
 
 Bare Bones/Core includes Daily Planner; Complete/Full includes Projects. Projects may be enabled on Core as the `projects` addon in the existing module configuration. Updates preserve each installation's edition and configured addons. When Projects is disabled, private time entries remain accessible in Daily Planner. The updater checks for active project requests and backs up project databases before activation. Voice, DCR and external accounts still require per-box configuration. Personalized builds retain their custom release process and are not replaced by the standard updater.

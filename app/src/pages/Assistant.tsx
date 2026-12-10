@@ -62,6 +62,7 @@ function SessionTranscriptDrawer({ session, profile, agentName: speakerName, onC
 }
 
 export default function Assistant() {
+  const [voiceTarget, setVoiceTarget] = useState<HTMLDivElement | null>(null);
   const location=useLocation();
   const [insightBrief]=useState(()=>typeof location.state?.insightBrief==='string'?location.state.insightBrief.slice(0,16000):'');
   const s = useRuntime();
@@ -409,9 +410,10 @@ export default function Assistant() {
         <button className="ally-concept-portrait" aria-label={`Start voice mode with ${AGENT_NAME}`} onClick={() => {
           const voice = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.trim() === 'Start voice mode');
           if (voice && !voice.disabled) voice.click();
-          else window.alert('Voice mode is already active or currently unavailable. Check the voice controls below.');
+          else window.alert('Voice mode is already active or currently unavailable. Check the voice controls beside the portrait.');
         }}><span className="ally-concept-mic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span></button>
         <strong>{AGENT_NAME}</strong><span>Click to start voice mode</span>
+        <div ref={setVoiceTarget} className="ally-concept-voice" />
       </div>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
 
@@ -457,7 +459,7 @@ export default function Assistant() {
               {allSessions.filter(row => !['kanban','tool'].includes(row.source)).map(row => <option key={row.id} value={row.id}>{row.source === 'telegram' ? 'Telegram · ' : ''}{row.title}</option>)}
             </select>
           </label>}
-          {selectedConversation?.source === 'telegram' && contextIsAlly ? <TelegramHistory conversation={selectedConversation} onClose={() => selectConversation(null)} /> : hermes.listAssistantRequests ? <AssistantRequests initialPrompt={insightBrief} selection={selectedConversation} onSelect={selectConversation} onRows={setRequestRows} /> : <>
+          {selectedConversation?.source === 'telegram' && contextIsAlly ? <TelegramHistory conversation={selectedConversation} onClose={() => selectConversation(null)} /> : hermes.listAssistantRequests ? <AssistantRequests voiceTarget={voiceTarget} initialPrompt={insightBrief} selection={selectedConversation} onSelect={selectConversation} onRows={setRequestRows} /> : <>
           <SectionTitle className="shrink-0">Conversation with {AGENT_NAME}</SectionTitle>
           <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
             {thread.length === 0 && streaming === null && (
