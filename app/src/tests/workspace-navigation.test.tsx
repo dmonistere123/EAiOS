@@ -13,7 +13,7 @@ afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 it('groups the executive links in order and expands without navigating away', async () => {
   navigation('/staff', NAV_MODULES.filter(module => module !== 'daily-planner'));
   const user = userEvent.setup();
-  expect(screen.getAllByRole('link').map(a => a.textContent?.replace(/^[^A-Za-z]+/, ''))).toEqual(['Today','Staff','AI Assistant','HI Assistant','Approvals2','Schedule','Artifacts']);
+  expect(screen.getAllByRole('link').map(a => a.textContent?.replace(/^[^A-Za-z]+/, ''))).toEqual(['Ally','Today','Staff','HI Assistant','Approvals2','Schedule','Artifacts']);
   await user.click(screen.getByRole('button', {name:'The App Stack'}));
   expect(screen.queryByRole('link',{name:'Staff'})).not.toBeInTheDocument();
   expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/dcr','/erm','/travel','/podcasts','/social','/ticker']);

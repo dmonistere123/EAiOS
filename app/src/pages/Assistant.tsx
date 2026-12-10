@@ -405,7 +405,16 @@ export default function Assistant() {
 
   return (
     <div className="flex h-full flex-col gap-6">
-      <header className="flex shrink-0 items-center justify-between gap-4">
+      <div className="ally-concept">
+        <button className="ally-concept-portrait" aria-label={`Start voice mode with ${AGENT_NAME}`} onClick={() => {
+          const voice = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.trim() === 'Start voice mode');
+          if (voice && !voice.disabled) voice.click();
+          else window.alert('Voice mode is already active or currently unavailable. Check the voice controls below.');
+        }}><span className="ally-concept-mic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span></button>
+        <strong>{AGENT_NAME}</strong><span>Click to start voice mode</span>
+      </div>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">My Assistant</h1>
           <p className="mt-1 text-sm text-ink-dim">Chat with {AGENT_NAME}, your chief of staff. Pick an agent to see its channel — what {AGENT_NAME} delegated and their {AGENT_NAME}↔agent chat.</p>

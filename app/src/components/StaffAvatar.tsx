@@ -1,9 +1,11 @@
 import type { Agent } from '../domain/types';
-import { BrainGlyph } from './BrainGlyph';
 
 /** Identity comes from the actual profile; glyphs distinguish areas of work. */
 export function StaffAvatar({ agent, hub = false }: { agent: Agent; hub?: boolean }) {
-  if (hub) return <BrainGlyph className="staff-avatar-glyph" />;
+  if (hub) return <span className="staff-photo staff-photo-ally" aria-hidden="true" />;
+  const profile = `${agent.id} ${agent.name}`.toLowerCase();
+  const portrait = ['scout', 'sentinel', 'quill', 'ledger'].find(name => new RegExp(`\\b${name}\\b`).test(profile));
+  if (portrait) return <span className={`staff-photo staff-photo-${portrait}`} aria-hidden="true" />;
   const role = `${agent.id} ${agent.role}`.toLowerCase();
   const glyph = /research|scout|search/.test(role) ? 'research'
     : /writ|quill|content/.test(role) ? 'writing'

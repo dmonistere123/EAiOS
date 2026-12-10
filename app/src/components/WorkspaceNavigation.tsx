@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BRAND } from '../brand';
+import { AGENT_NAME } from '../config';
 
 export const NAV_GROUPS = [
   { id: 'executive', label: BRAND.name, icon: '◈', items: [
+    { to: '/assistant', label: AGENT_NAME, icon: '✧', module: 'assistant' },
     { to: '/today', label: 'Today', icon: '☀', module: 'today' },
     { to: '/daily-planner', label: 'Daily Planner', icon: '▣', module: 'daily-planner' },
     { to: '/staff', label: 'Staff', icon: '⛁', module: 'staff' },
-    { to: '/assistant', label: 'AI Assistant', icon: '◈', module: 'assistant' },
     { to: '/human-assistant', label: 'HI Assistant', icon: '♙', module: 'staff' },
     { to: '/approvals', label: 'Approvals', icon: '✓', module: 'approvals' },
     { to: '/schedule', label: 'Schedule', icon: '▦', module: 'schedule' },
