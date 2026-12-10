@@ -33,6 +33,7 @@ export async function handleProjectApi(req:IncomingMessage,res:ServerResponse,ct
     try {
      // Copy only proven session-linked artifacts, and confine symlinks as well as paths.
      const origin=artifact.id;
+     if(store!.hasArtifact(id,origin))continue;
      const record=rawArtifact(join(ctx.hermesHome,'kanban.db'),join(ctx.hermesHome,'kanban','attachments'),origin);
      if(!record)continue;
      const actual=realpathSync(record.path),allowed=realpathSync(join(ctx.hermesHome,'kanban','attachments'))+sep;

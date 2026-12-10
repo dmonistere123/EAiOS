@@ -72,6 +72,7 @@ export class ProjectStore {
     const overview=this.db.prepare('SELECT s.id AS sourceId,s.name,c.chunk_no AS chunkNo,c.content FROM project_chunks c JOIN project_sources s ON s.id=c.source_id WHERE c.project_id=? AND s.project_id=? AND c.chunk_no=0 ORDER BY s.created_at DESC LIMIT 8').all(projectId,projectId) as unknown as SourceMatch[];
     return [...new Map([...direct,...ranked,...overview].map(v=>[v.sourceId+':'+v.chunkNo,v])).values()].slice(0,12);
   }
+  hasArtifact(projectId:string,origin:string){return !!this.db.prepare('SELECT id FROM project_artifacts WHERE project_id=? AND origin=?').get(projectId,origin);}
   artifacts(projectId:string){return this.db.prepare('SELECT id,name,created_at AS createdAt FROM project_artifacts WHERE project_id=? ORDER BY created_at DESC').all(projectId);}
   artifact(projectId:string,id:string){return this.db.prepare('SELECT name,data FROM project_artifacts WHERE project_id=? AND id=?').get(projectId,id) as {name:string;data:Uint8Array}|undefined;}
   saveArtifact(projectId:string,origin:string,name:string,data:Buffer){
