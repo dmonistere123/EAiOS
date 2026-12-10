@@ -361,7 +361,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
         const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
         const profile = params.get('profile') || undefined;
         const filter = { query: params.get('q') || '', day: params.get('day') || '' };
-        const projectSessions=new Set(process.env.EAIOS_PROJECTS_ENABLED==='1'?assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).list('*').filter(r=>r.projectId&&r.profile===profile).flatMap(r=>[...assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).sessionRoots(r.id),r.conversationId]):[]);
+        const projectSessions=new Set(moduleConfig(dataRoot).enabled.includes('projects')?assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).list('*').filter(r=>r.projectId&&r.profile===profile).flatMap(r=>[...assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).sessionRoots(r.id),r.conversationId]):[]);
         const sessions = listTelegramConversations(ctx.hermesHome, profile, filter);
         json(res, 200, JSON.stringify({ sessions: [...sessions, ...(filter.query || filter.day ? searchConversationSessions(ctx.hermesHome, profile, filter) : [])].filter(s=>!projectSessions.has(s.id)) }));
       } catch { json(res, 503, JSON.stringify({ error: 'Telegram history is unavailable.' })); }
@@ -396,7 +396,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
             const conversation = body.conversation as { id?: unknown; profile?: unknown } | undefined;
             if (conversation && (typeof conversation.id !== 'string' || (conversation.profile !== undefined && (typeof conversation.profile !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(conversation.profile))))) throw new Error('Invalid conversation');
             const profile = conversation ? conversation.profile as string | undefined : settings.allyProfile ?? undefined;
-            if(conversation&&process.env.EAIOS_PROJECTS_ENABLED==='1'&&assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).list('*').some(r=>r.projectId&&(r.conversationId===conversation.id||r.storedSessionId===conversation.id)&&r.profile===profile))throw new Error('Open this conversation in Projects.');
+            if(conversation&&moduleConfig(dataRoot).enabled.includes('projects')&&assistantRequests(join(dataRoot,'projects'),ctx.hermesHome).list('*').some(r=>r.projectId&&(r.conversationId===conversation.id||r.storedSessionId===conversation.id)&&r.profile===profile))throw new Error('Open this conversation in Projects.');
             const receipt = manager.accept(String(body.id ?? ''), String(body.text ?? ''), attachments, profile, conversation?.id as string | undefined);
             json(res, 202, JSON.stringify(receipt));
           } else if (parts.length === 2 && parts[1] === 'cancel') {

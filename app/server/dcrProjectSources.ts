@@ -4,12 +4,13 @@ import {scannerConfig} from './dcrScanner.ts';
 import {DcrScannerStore} from './dcrScannerStore.ts';
 import {insist} from './dcrStore.ts';
 import {ProjectStore} from './projectStore.ts';
+import {moduleConfig} from './modules.ts';
 import {extractProjectDocument} from './projectExtraction.ts';
 import {MAX_UPLOAD_BYTES} from '../src/domain/uploadLimits.ts';
 
 /** Copy only sources attached to this finding. Individual failures are reported, not hidden. */
 export async function importFindingSources(ctx:KeyContext,scanner:DcrScannerStore,input:Record<string,unknown>){
- insist(process.env.EAIOS_PROJECTS_ENABLED==='1','Projects is not enabled.',409);
+ insist(moduleConfig(ctx.dataRoot??ctx.eaiosRoot).enabled.includes('projects'),'Projects is not enabled.',409);
  const finding=input.recordId?undefined:scanner.findings().find(f=>f.id===input.id && f.revision===input.revision && f.state==='detected'&&!f.mergedInto);
  const record=input.recordId?scanner.store.record(String(input.recordId)):undefined;
  insist(finding||(record&&record.revision===input.revision),'This item changed. Refresh before importing its sources.',409);

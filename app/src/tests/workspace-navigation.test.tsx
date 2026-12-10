@@ -16,7 +16,7 @@ it('groups the executive links in order and expands without navigating away', as
   expect(screen.getAllByRole('link').map(a => a.textContent?.replace(/^[^A-Za-z]+/, ''))).toEqual(['Ally','Today','Staff','HI Assistant','Approvals2','Schedule','Artifacts']);
   await user.click(screen.getByRole('button', {name:'The App Stack'}));
   expect(screen.queryByRole('link',{name:'Staff'})).not.toBeInTheDocument();
-  expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/dcr','/erm','/travel','/podcasts','/social','/ticker']);
+  expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/projects','/dcr','/erm','/travel','/podcasts','/social','/ticker']);
   expect(screen.getByLabelText('Current page')).toHaveTextContent('/staff');
   await user.click(screen.getByRole('button',{name:'Settings'}));
   expect(screen.getAllByRole('link').map(a=>a.getAttribute('href'))).toEqual(['/connections','/knowledge','/skills','/usage','/backup','/insights','/settings']);

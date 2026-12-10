@@ -15,7 +15,7 @@ const out=resolve(process.argv[2]??join(root,'.local','distribution'));mkdirSync
 const temp=mkdtempSync(join(tmpdir(),'2ep-distribution-'));
 try{
  const name='2EP-'+tag+'-existing-box-update',pkg=join(temp,name);mkdirSync(join(pkg,'scripts'),{recursive:true});
- for(const file of ['install-package.mjs','install-release.mjs','check-updates.mjs'])copyFileSync(join(root,'scripts',file),join(pkg,'scripts',file));
+ for(const file of ['install-package.mjs','install-release.mjs','check-updates.mjs','project-snapshot.mjs'])copyFileSync(join(root,'scripts',file),join(pkg,'scripts',file));
  const bundle=join(pkg,'2EP.bundle');git('bundle','create',bundle,'refs/tags/'+tag);
  const sha256=createHash('sha256').update(readFileSync(bundle)).digest('hex');
  writeFileSync(join(pkg,'package.json'),JSON.stringify({name,tag,commit,sha256,type:'module'},null,2)+'\n');

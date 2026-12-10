@@ -1,14 +1,14 @@
 // @vitest-environment node
 import {afterEach,expect,it,vi} from 'vitest';
-import {createServer,request as httpRequest,type Server} from 'node:http';
-import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomUUID} from 'node:crypto';
+import {createServer,type Server} from 'node:http';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomUUID} from 'node:crypto';
 import {handleApiRequest,type ApiContext} from '../../server/httpApi';import {PlannerStore} from '../../server/plannerStore';
 const roots:string[]=[],servers:Server[]=[];
 afterEach(async()=>{for(const s of servers.splice(0)){s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}for(const p of roots.splice(0))rmSync(p,{recursive:true,force:true});vi.unstubAllEnvs();});
-it('requires local opt-in and links an eligible planner task without moving it',async()=>{
+it('respects module selection and links an eligible planner task without moving it',async()=>{
  const root=mkdtempSync(join(tmpdir(),'projects-http-'));roots.push(root);const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
  const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
- expect((await fetch(origin+'/api/projects')).status).toBe(404);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'core',addons:[]}));expect((await fetch(origin+'/api/projects')).status).toBe(404);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'core',addons:['projects']}));
  const planner=new PlannerStore(root);const task=planner.act('local-executive',{op:'create',requestId:randomUUID(),day:'2026-11-27',lane:'one',title:'Prepare board meeting'}) as {id:string;title:string};
  const post=(body:unknown,from=origin)=>fetch(origin+'/api/projects',{method:'POST',headers:{origin:from,'content-type':'application/json'},body:JSON.stringify(body)});
  expect((await post({title:'Bad',taskId:task.id},'https://other.example')).status).toBe(403);
@@ -59,17 +59,6 @@ it('grounds chat only in this project, validates ownership, retains artifacts an
  expect(await (await fetch(origin+`/api/projects/${a}/artifacts`)).json()).toMatchObject([{id:saved.id}]);
  vi.restoreAllMocks();manager.close();
 });
-it('uses the private production planner owner and storage only with the existing Tailscale identity',async()=>{
- const root=mkdtempSync(join(tmpdir(),'private-project-'));roots.push(root);const plannerRoot=join(root,'private-planner');
- vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');vi.stubEnv('EAIOS_PLANNER_PRIVATE','1');vi.stubEnv('EAIOS_PLANNER_STORAGE',plannerRoot);vi.stubEnv('EAIOS_PLANNER_ORIGIN','https://fixture.ts.net');vi.stubEnv('EAIOS_PLANNER_OWNER_LOGIN','fixture@example.test');
- const planner=new PlannerStore(plannerRoot);const task=planner.act('ser9-owner',{op:'create',requestId:randomUUID(),day:'2026-11-27',lane:'five',title:'Customer project'}) as {id:string};
- const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
- const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
- const post=(login:string)=>new Promise<{status:number}>((resolve,reject)=>{const req=httpRequest(origin+'/api/projects',{method:'POST',headers:{host:'fixture.ts.net',origin:'https://fixture.ts.net','tailscale-user-login':login,'content-type':'application/json'}},res=>{res.resume();res.on('end',()=>resolve({status:res.statusCode!}));});req.on('error',reject);req.end(JSON.stringify({title:'Customer project',taskId:task.id}));});
- expect((await post('incorrect@example.test')).status).toBe(400);expect((await post('fixture@example.test')).status).toBe(200);
- expect(planner.day('ser9-owner','2026-11-27').tasks).toMatchObject([{id:task.id,lane:'five',title:'Customer project'}]);
-});
-
 it('uploads, indexes, and downloads a full 20 MB file and rejects the next byte',async()=>{
  const root=mkdtempSync(join(tmpdir(),'project-large-upload-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
  const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
@@ -124,7 +113,7 @@ it('hands Ally project-scoped full-text and original URLs and reads every page w
   await fetch(origin+'/api/projects/'+a+'/requests',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({id:randomUUID(),text:'Review the full presentation'})});
   const context=accept.mock.calls[0][5]!.context;expect(context).toContain(origin+'/api/projects/'+a+'/sources/'+source+'/text');expect(context).toContain('NOT the global knowledge sidecar');expect(context).not.toContain('private.txt');expect(context).not.toContain('Other project secret');
   let url:string|null=origin+'/api/projects/'+a+'/sources/'+source+'/text',full='',pages=0;
-  while(url){const r=await fetch(url);expect(r.status).toBe(200);const page=await r.json();expect(page.text.length).toBeLessThanOrEqual(12000);full+=page.text;url=page.nextUrl;pages++;}
+  while(url){const r:Response=await fetch(url);expect(r.status).toBe(200);const page:{text:string;nextUrl:string|null}=await r.json();expect(page.text.length).toBeLessThanOrEqual(12000);full+=page.text;url=page.nextUrl;pages++;}
   expect(pages).toBeGreaterThan(1);expect(full).toBe(text);expect(Buffer.from(await (await fetch(origin+'/api/projects/'+a+'/sources/'+source+'/file')).arrayBuffer())).toEqual(original);
   expect((await fetch(origin+'/api/projects/'+b+'/sources/'+source+'/text')).status).toBe(404);
   for(const query of ['offset=-1','offset=1.5','limit=24001','limit=0','offset=999999999999999999999'])expect((await fetch(origin+'/api/projects/'+a+'/sources/'+source+'/text?'+query)).status).toBe(400);

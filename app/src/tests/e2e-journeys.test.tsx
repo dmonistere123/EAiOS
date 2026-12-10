@@ -118,7 +118,7 @@ describe('Journey 4 — Ground a request', () => {
     expect(await screen.findByText('https://allygnment.com/board-notes', undefined, { timeout: 4000 })).toBeInTheDocument();
     // ask Ally; the mock reply cites eaios://chunk/k-01-0
     await user.click(screen.getByRole('button', { name: '2EP' }));
-    await user.click(screen.getByRole('link', { name: /AI Assistant/ }));
+    await user.click(screen.getByRole('link', { name: /Ally/ }));
     await user.type(await screen.findByLabelText('Message Ally'), 'what does the board deck say about margins?');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     const chips = await screen.findAllByRole('button', { name: /⧉ source 1/ }, { timeout: 8000 });

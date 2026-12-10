@@ -258,3 +258,20 @@ test('release backup includes Planner journal and attachment bytes from WAL', as
   try {assert.equal(saved.prepare('SELECT body FROM journals').get().body,'Private saved journal');assert.equal(Buffer.from(saved.prepare('SELECT bytes FROM files').get().bytes).toString(),'Attachment bytes');}finally{saved.close();}
  } finally {db.close();}
 });
+
+test('release backups include project documents and receipts and block active project requests', async t => {
+ const dir=temp(t),dataRoot=join(dir,'data'),hermesHome=join(dir,'hermes'),backupDir=join(dir,'backup');
+ const projects=join(dataRoot,'projects');mkdirSync(join(projects,'assistant-requests'),{recursive:true});
+ const knowledge=new DatabaseSync(join(projects,'projects.sqlite'));
+ const requests=new DatabaseSync(join(projects,'assistant-requests','requests.sqlite'));
+ try {
+  knowledge.exec("PRAGMA journal_mode=WAL; CREATE TABLE files(data TEXT); INSERT INTO files VALUES('document');");
+  requests.exec("PRAGMA journal_mode=WAL; CREATE TABLE requests(data TEXT); INSERT INTO requests VALUES('{\"state\":\"running\"}');");
+  assert.throws(()=>assertIdle({dataRoot,hermesHome}),/active/);
+  requests.exec("UPDATE requests SET data='{\"state\":\"completed\"}'");assert.doesNotThrow(()=>assertIdle({dataRoot,hermesHome}));
+  await backupPersistentData({dataRoot,hermesHome},backupDir);
+  const saved=new DatabaseSync(join(backupDir,'projects','projects.sqlite'),{readOnly:true});
+  const receipts=new DatabaseSync(join(backupDir,'projects','assistant-requests','requests.sqlite'),{readOnly:true});
+  try {assert.equal(saved.prepare('SELECT data FROM files').get().data,'document');assert.match(receipts.prepare('SELECT data FROM requests').get().data,/completed/);}finally{saved.close();receipts.close();}
+ } finally {knowledge.close();requests.close();}
+});

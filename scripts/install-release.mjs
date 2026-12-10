@@ -5,6 +5,7 @@ import { mkdirSync, existsSync, symlinkSync, readFileSync, copyFileSync, openSyn
 import { join, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync, backup } from 'node:sqlite';
+import { projectSnapshot } from './project-snapshot.mjs';
 import { checkUpdates, getUpdateStatus, githubJson, normalizeRelease, compareVersions, updateOptions, atomicJson, readJson, WEEK_MS } from './check-updates.mjs';
 
 const execute = promisify(execFile);
@@ -28,11 +29,12 @@ export function assertIdle(options) {
     [join(knowledgeDir(options), 'knowledge.db'), "SELECT COUNT(*) AS count FROM podcasts WHERE status IN ('pending','processing','queued','running')"],
     [join(options.dataRoot, 'podcast-promos', 'jobs.db'), "SELECT COUNT(*) AS count FROM jobs WHERE status IN ('queued','running')"],
     [join(options.dataRoot, 'erm-data', 'erm.db'), "SELECT COUNT(*) AS count FROM erm_jobs WHERE state='running' AND lease_until > " + Date.now()],
+    [join(options.dataRoot, 'projects', 'assistant-requests', 'requests.sqlite'), "SELECT COUNT(*) AS count FROM requests WHERE json_valid(data) AND json_extract(data,'$.state') IN ('queued','running')"],
   ]) {
     if (!existsSync(path)) continue;
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      const table = sql.includes('FROM erm_jobs') ? 'erm_jobs' : sql.includes('FROM tasks') ? 'tasks' : sql.includes('FROM jobs') ? 'jobs' : 'podcasts';
+      const table = sql.includes('FROM requests') ? 'requests' : sql.includes('FROM erm_jobs') ? 'erm_jobs' : sql.includes('FROM tasks') ? 'tasks' : sql.includes('FROM jobs') ? 'jobs' : 'podcasts';
       if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && db.prepare(sql).get().count > 0) {
         throw new Error('Work, podcast generation, or an E-CRM review is active. Wait for it to finish before installing.');
       }
@@ -58,6 +60,8 @@ export async function backupPersistentData(options, backupDir) {
     const db = new DatabaseSync(source, { readOnly: true });
     try { await backup(db, join(backupDir, name)); chmodSync(join(backupDir, name), 0o600); } finally { db.close(); }
   }
+  const projectDir=join(options.dataRoot,'projects');
+  if(existsSync(join(projectDir,'projects.sqlite'))) await projectSnapshot('backup',projectDir,join(backupDir,'projects'));
   const calendarFile=join(options.hermesHome,'eaios','today-calendars.json');
   if(existsSync(calendarFile)){copyFileSync(calendarFile,join(backupDir,'today-calendars.json'));chmodSync(join(backupDir,'today-calendars.json'),0o600);}
   const accountsFile=join(options.dataRoot,'social-data','accounts.json');

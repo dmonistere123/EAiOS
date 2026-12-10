@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-/** Local Projects backup/restore. No installer or updater integration. */
+/** Online Projects backup/restore used by the release updater. */
 import {DatabaseSync,backup} from 'node:sqlite';
 import {existsSync,mkdirSync,chmodSync,renameSync,rmSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 // Receipts first, then knowledge: uploads precede receipts, so a saved receipt's
-// source is present in the later knowledge snapshot. Sources are never deleted.
+// source is present in the later knowledge snapshot when no concurrent deletion occurs.
 const files=['assistant-requests/requests.sqlite','projects.sqlite'];
 async function copyDatabases(source,target){
  mkdirSync(target,{recursive:true,mode:0o700});

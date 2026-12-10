@@ -3,6 +3,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {readFileSync,realpathSync,statSync} from 'node:fs';
 import {join,sep} from 'node:path';
 import {ProjectStore} from './projectStore.ts';
+import {moduleConfig} from './modules.ts';
 import {projectDocumentAccess} from './projectDocumentAccess.ts';
 import {PlannerStore} from './plannerStore.ts';
 import {ErmStore} from './ermStore.ts';
@@ -18,8 +19,8 @@ export async function handleProjectApi(req:IncomingMessage,res:ServerResponse,ct
  if(path!=='/api/projects'&&!path.startsWith('/api/projects/'))return false;
  res.setHeader('cache-control','no-store');
  const send=(status:number,value:unknown)=>{res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(value));};
- if(process.env.EAIOS_PROJECTS_ENABLED!=='1'){send(404,{error:'Projects is not enabled.'});return true;}
- const root=ctx.dataRoot??ctx.eaiosRoot;let store:ProjectStore|undefined;
+ const root=ctx.dataRoot??ctx.eaiosRoot;
+ if(!moduleConfig(root).enabled.includes('projects')){send(404,{error:'Projects is not enabled.'});return true;}let store:ProjectStore|undefined;
  try {
   store=new ProjectStore(root);
   const parts=path.slice('/api/projects'.length).split('/').filter(Boolean),id=parts[0],action=parts[1];
@@ -73,12 +74,7 @@ export async function handleProjectApi(req:IncomingMessage,res:ServerResponse,ct
   const body=await readBody(req,action==='sources'?PROJECT_UPLOAD_BODY_BYTES:5_500_000);
   if(project?.archivedAt&&action!=='restore'&&!(action==='requests'&&parts[3]==='cancel')){send(409,{error:'Restore this project before changing it.'});return true;}
   if(!id){
-   if(body.taskId!==undefined){if(typeof body.taskId!=='string')throw new Error('Invalid task');let plannerRoot=root,plannerOwner='local-executive';
-    if(process.env.EAIOS_PLANNER_PRIVATE==='1'){
-     const origin=new URL(process.env.EAIOS_PLANNER_ORIGIN??'');const logins=req.headersDistinct['tailscale-user-login'];
-     if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'')||req.headers.host!==origin.host||req.headers.origin!==origin.origin||logins?.length!==1||logins[0]!==process.env.EAIOS_PLANNER_OWNER_LOGIN)throw new Error('Use your signed-in Planner');
-     plannerRoot=process.env.EAIOS_PLANNER_STORAGE??'';if(!plannerRoot.startsWith('/'))throw new Error('Planner unavailable');plannerOwner='ser9-owner';
-    }
+   if(body.taskId!==undefined){if(typeof body.taskId!=='string')throw new Error('Invalid task');const plannerRoot=root,plannerOwner='local-executive';
     const task=new PlannerStore(plannerRoot).history(plannerOwner,body.taskId)[0]?.task;if(!task||task.archived||!['one','three','five'].includes(task.lane))throw new Error('Task unavailable');}
    send(200,store.create({title:String(body.title??''),purpose:String(body.purpose??''),...(typeof body.taskId==='string'?{taskId:body.taskId}:{})}));
   }else if(action==='sources'&&parts.length===4&&parts[3]==='delete'){

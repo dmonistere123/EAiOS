@@ -342,7 +342,7 @@ if (isMain) {
   process.env.EAIOS_TRAVEL_ASSISTED='1';
   const config = loadConfig();
   assistantRequests(config.apiCtx.dataRoot ?? config.apiCtx.eaiosRoot, config.apiCtx.hermesHome);
-  if(process.env.EAIOS_PROJECTS_ENABLED==='1')assistantRequests(join(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot,'projects'),config.apiCtx.hermesHome);
+  if(moduleConfig(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot).enabled.includes('projects'))assistantRequests(join(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot,'projects'),config.apiCtx.hermesHome);
   const server = createEaiosServer(config);
   const stopScanner=startDcrScanner(config.apiCtx);server.on('close',stopScanner);
   if(moduleConfig(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot).enabled.includes('podcasts'))server.on('close',startPodcastPromos(config.apiCtx,config.knowledgeUrl));
