@@ -6,7 +6,7 @@ import {handleApiRequest,type ApiContext} from '../../server/httpApi';import {Pl
 const roots:string[]=[],servers:Server[]=[];
 afterEach(async()=>{for(const s of servers.splice(0)){s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}for(const p of roots.splice(0))rmSync(p,{recursive:true,force:true});vi.unstubAllEnvs();});
 it('respects module selection and links an eligible planner task without moving it',async()=>{
- const root=mkdtempSync(join(tmpdir(),'projects-http-'));roots.push(root);const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const root=mkdtempSync(join(tmpdir(),'projects-http-'));roots.push(root);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'full',addons:['projects']}));const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
  const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
  writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'core',addons:[]}));expect((await fetch(origin+'/api/projects')).status).toBe(404);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'core',addons:['projects']}));
  const planner=new PlannerStore(root);const task=planner.act('local-executive',{op:'create',requestId:randomUUID(),day:'2026-11-27',lane:'one',title:'Prepare board meeting'}) as {id:string;title:string};
@@ -30,7 +30,7 @@ it('respects module selection and links an eligible planner task without moving 
 it('grounds chat only in this project, validates ownership, retains artifacts and restores archives',async()=>{
  const {assistantRequests}=await import('../../server/assistantRequests');
  const {ProjectStore}=await import('../../server/projectStore');
- const root=mkdtempSync(join(tmpdir(),'project-conversation-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ const root=mkdtempSync(join(tmpdir(),'project-conversation-'));roots.push(root);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'full',addons:['projects']}));vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
  const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
  const store=new ProjectStore(root);const a=store.create({title:'Board',purpose:'Prepare annual meeting'}).id,b=store.create({title:'Private customer'}).id;
  const source=store.addExtractedText(a,'Budget.xlsx','Worksheet: Budget; A1: Revenue; B1: 250000',Buffer.from('original workbook'));
@@ -60,7 +60,7 @@ it('grounds chat only in this project, validates ownership, retains artifacts an
  vi.restoreAllMocks();manager.close();
 });
 it('uploads, indexes, and downloads a full 20 MB file and rejects the next byte',async()=>{
- const root=mkdtempSync(join(tmpdir(),'project-large-upload-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ const root=mkdtempSync(join(tmpdir(),'project-large-upload-'));roots.push(root);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'full',addons:['projects']}));vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
  const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
  const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
  const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
@@ -78,7 +78,7 @@ it('uploads, indexes, and downloads a full 20 MB file and rejects the next byte'
 
 it('deletes uploads through a same-origin scoped action and excludes them from subsequent chat evidence',async()=>{
  const {ProjectStore}=await import('../../server/projectStore');const {assistantRequests}=await import('../../server/assistantRequests');
- const root=mkdtempSync(join(tmpdir(),'project-delete-http-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
+ const root=mkdtempSync(join(tmpdir(),'project-delete-http-'));roots.push(root);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'full',addons:['projects']}));vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');
  const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
  const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
  const post=(path:string,body:unknown={},from=origin)=>fetch(origin+'/api/projects'+path,{method:'POST',headers:{origin:from,'content-type':'application/json'},body:JSON.stringify(body)});
@@ -104,7 +104,7 @@ it('deletes uploads through a same-origin scoped action and excludes them from s
 
 it('hands Ally project-scoped full-text and original URLs and reads every page without global-store access',async()=>{
  const {ProjectStore}=await import('../../server/projectStore');const {assistantRequests}=await import('../../server/assistantRequests');
- const root=mkdtempSync(join(tmpdir(),'project-document-access-'));roots.push(root);vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
+ const root=mkdtempSync(join(tmpdir(),'project-document-access-'));roots.push(root);writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'full',addons:['projects']}));vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');const ctx={dataRoot:root,eaiosRoot:root,hermesHome:join(root,'hermes')} as ApiContext;
  const store=new ProjectStore(root);const a=store.create({title:'Board'}).id,b=store.create({title:'Other'}).id;
  const original=Buffer.from('original presentation fixture'),text='Page text with a budget.\n'.repeat(2000)+'Final-page-marker';const source=store.addExtractedText(a,'presentation.pdf',text,original);store.addExtractedText(b,'private.txt','Other project secret');store.close();
  const server=createServer((req,res)=>void handleApiRequest(req,res,ctx));servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;

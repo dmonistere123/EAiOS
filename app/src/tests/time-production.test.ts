@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {it,expect,vi} from 'vitest';
 import {createServer,request} from 'node:http';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -9,7 +9,7 @@ import {ProjectStore} from '../../server/projectStore';
 import {handlePlannerApi} from '../../server/plannerProduction';
 import type {ApiContext} from '../../server/httpApi';
 it('authenticates private time entry, checks its project, and preserves client-only entries',async()=>{
- const root=mkdtempSync(join(tmpdir(),'time-production-'));vi.stubEnv('EAIOS_PROJECTS_ENABLED','1');const projectStore=new ProjectStore(root),project=projectStore.create({title:'Real project'});projectStore.close();
+ const root=mkdtempSync(join(tmpdir(),'time-production-'));writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'full',addons:['projects']}));const projectStore=new ProjectStore(root),project=projectStore.create({title:'Real project'});projectStore.close();
  const ctx={dataRoot:root,eaiosRoot:root,hermesHome:root} as ApiContext;
  const server=createServer((req,res)=>void handlePlannerApi(req,res,ctx));await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
  const headers={'Origin':base,'Content-Type':'application/json'};

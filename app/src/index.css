@@ -373,3 +373,10 @@ nav[aria-label="Primary"] { background:radial-gradient(ellipse 125% 35% at -15% 
 .voice-portrait-start { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
 .voice-portrait-controls { font-size:12px; }
 .voice-portrait-controls > div { justify-content:center; }
+
+/* Pepper's artwork is selected only for the Pepper / Austin box identity. */
+.ally-concept-portrait.assistant-artwork-pepper,.staff-photo-ally.assistant-artwork-pepper { background-image:url('/pepper-strawberry-blonde-portrait.png'); background-size:cover; background-position:center; background-color:#2d163e; background-repeat:no-repeat; }
+.staff-photo-plato,.staff-photo-content,.staff-photo-new-bot-4 { background-size:cover; background-position:center; }
+.staff-photo-plato { background-image:url('/staff-plato.png'); }
+.staff-photo-content { background-image:url('/staff-content.png'); }
+.staff-photo-new-bot-4 { background-image:url('/staff-new-bot-4.png'); }

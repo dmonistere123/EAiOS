@@ -8,8 +8,8 @@ export function moduleConfig(dataRoot:string){
  try{
   const value=JSON.parse(readFileSync(join(dataRoot,'modules.local.json'),'utf8'));
   if(!['core','full'].includes(value.edition)||!Array.isArray(value.addons)||value.addons.some((x:unknown)=>typeof x!=='string'||!optionalModules.includes(x)))throw new Error('Invalid module configuration');
-  return {edition:value.edition,enabled:[...coreModules,...(dcrPolicy(dataRoot)?['dcr']:[]),...(value.edition==='full'?[...optionalModules,...fullOnlyModules]:value.addons)]};
- }catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return {edition:'full',enabled:[...coreModules,...(dcrPolicy(dataRoot)?['dcr']:[]),...optionalModules,...fullOnlyModules]};throw e;}
+  return {edition:value.edition,enabled:[...coreModules,...(dcrPolicy(dataRoot)?['dcr']:[]),...(value.edition==='full'?[...optionalModules.filter(m=>m!=='projects'),...fullOnlyModules,...value.addons.filter((m:string)=>m==='projects')]:value.addons)]};
+ }catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return {edition:'full',enabled:[...coreModules,...(dcrPolicy(dataRoot)?['dcr']:[]),...optionalModules.filter(m=>m!=='projects'),...fullOnlyModules]};throw e;}
 }
 export function optionalModuleForPath(path:string){
  if(/^\/(?:api\/projects(?:\/|$)|projects(?:\/|$))/.test(path))return 'projects';

@@ -9,6 +9,7 @@ it('keeps existing boxes full and loads persisted core addons',()=>{
   expect(moduleConfig(root).enabled).toContain('social');
   expect(moduleConfig(root).enabled).toContain('ticker');
   expect(moduleConfig(root).enabled).toContain('erm');
+  expect(moduleConfig(root).enabled).not.toContain('projects');
   writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition:'core',addons:['social']}));
   expect(moduleConfig(root).enabled).toEqual([...coreModules,'social']);
   expect(moduleConfig(root).enabled).not.toContain('ticker');
@@ -33,3 +34,5 @@ it('ships ERM to existing Full boxes without rewriting Core or addon choices',()
   }
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+it('keeps Projects opt-in for both Core and Full',()=>{const root=mkdtempSync(join(tmpdir(),'projects-opt-in-'));try{for(const edition of ['core','full']){writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition,addons:[]}));expect(moduleConfig(root).enabled).not.toContain('projects');writeFileSync(join(root,'modules.local.json'),JSON.stringify({edition,addons:['projects']}));expect(moduleConfig(root).enabled.filter(x=>x==='projects')).toHaveLength(1);}}finally{rmSync(root,{recursive:true,force:true});}});

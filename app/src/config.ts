@@ -1,3 +1,4 @@
+import {assistantArtwork} from './domain/assistantArtwork';
 import { displayName } from './domain/identity';
 
 // The serving box overrides build-time values before any page/adapter is loaded.
@@ -20,3 +21,5 @@ export async function loadBoxIdentity(): Promise<void> {
 
 const telegramTarget = (import.meta.env.VITE_TELEGRAM_HOME_DELIVERY as string | undefined)?.trim() ?? '';
 export const TELEGRAM_HOME_DELIVERY = /^telegram:-?\d+$/.test(telegramTarget) ? telegramTarget : '';
+
+export function selectedArtwork(){return assistantArtwork(AGENT_NAME,EXECUTIVE_NAME);}

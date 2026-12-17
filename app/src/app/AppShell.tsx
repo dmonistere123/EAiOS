@@ -17,7 +17,7 @@ import {
 import { useRailDeclaration } from '../state/rail';
 import { RelativeTime, RiskBadge, TimeUntil, ToastHost } from '../components/ui';
 import { ConciergeWidget } from '../components/ConciergeWidget';
-import { EXECUTIVE_NAME } from '../config';
+import { EXECUTIVE_NAME, selectedArtwork } from '../config';
 import { BrandLockup } from '../components/Brand';
 
 const LIMITS = { left: { min: 208, max: 360, def: 264 }, right: { min: 280, max: 440, def: 340 } };
@@ -300,7 +300,7 @@ export default function AppShell() {
             <WorkspaceNavigation modules={modules} collapsed={navCollapsed} pending={pending} onNavigate={() => setMobileExpanded(false)}
               onExpand={() => { setPrefs(p => ({ ...p, leftCollapsed: false })); setMobileExpanded(true); }} />
           </div>
-          {!navCollapsed && <div className="ally-sidebar-figure" aria-hidden="true"><img src="/ally-superhero.png" alt="" /></div>}
+          {!navCollapsed && <div className="ally-sidebar-figure" aria-hidden="true"><img src={selectedArtwork().sidebarFigure} alt="" /></div>}
           <button
             onClick={() => viewportWidth < 640 ? setMobileExpanded(v => !v) : setPrefs(p => ({ ...p, leftCollapsed: !p.leftCollapsed }))}
             aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}

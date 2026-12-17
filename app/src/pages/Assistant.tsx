@@ -19,7 +19,7 @@ import { ChunkDrawer } from '../components/ChunkDrawer';
 import { AgentChannel } from '../components/AgentChannel';
 import { DelegatedRunDrawer } from '../components/DelegatedRunDrawer';
 import { useRuntime, toast } from '../state/runtime';
-import { AGENT_NAME } from '../config';
+import { AGENT_NAME, selectedArtwork } from '../config';
 import { usePageRail } from '../state/rail';
 import type { RailSectionDef } from '../state/rail';
 
@@ -407,7 +407,7 @@ export default function Assistant() {
   return (
     <div className="flex h-full flex-col gap-6">
       <div className="ally-concept">
-        <button className="ally-concept-portrait" aria-label={`Start voice mode with ${AGENT_NAME}`} onClick={() => {
+        <button className={"ally-concept-portrait"+selectedArtwork().portraitClass} aria-label={`Start voice mode with ${AGENT_NAME}`} onClick={() => {
           const voice = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.trim() === 'Start voice mode');
           if (voice && !voice.disabled) voice.click();
           else window.alert('Voice mode is already active or currently unavailable. Check the voice controls beside the portrait.');
