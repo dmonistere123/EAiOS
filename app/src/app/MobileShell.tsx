@@ -69,7 +69,7 @@ export default function MobileShell() {
     {runtime.degraded.length > 0 && <p className="mobile-connection-notice" role="status">Some information is unavailable or cached. Check its status before making changes.</p>}
     {view === 'voice' && modules?.includes('recordings') && <Link to="/mobile/recordings" className="mobile-recordings-shortcut"><MobileIcon kind="mic"/><span><strong>Record a meeting</strong><small>Audio, transcripts and meeting notes</small></span><span aria-hidden="true">›</span></Link>}
     <main id="main" className="mobile-main" key={view}>
-      {error ? <p role="alert">Could not load your modules. <button onClick={() => window.location.reload()}>Reload</button></p> : !modules ? <p role="status">Connecting to your workspace…</p> : !allowed ? <p>This module is not enabled on this box.</p> : <Outlet context={{ modules, isNarrow: true, mobile: true }}/>} 
+      {error ? <p role="alert">Could not load your modules. <button onClick={() => window.location.reload()}>Reload</button></p> : !modules ? <p role="status">Connecting to your workspace…</p> : !allowed ? <p>This module is not enabled on this box.</p> : <Outlet context={{ modules, isNarrow: true, mobile: true }}/>}
     </main>
     <nav className="mobile-tabs" aria-label="Mobile navigation">
       {(!modules || modules.includes('assistant')) && <>
