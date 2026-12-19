@@ -97,6 +97,13 @@ it('separates Talk and Chat, shares the saved thread, and releases the mic when 
   expect(screen.queryByRole('button', { name: /^Send$/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start voice mode with Ally' }));
   await screen.findByText('Listening — you can speak naturally');
+  const header=document.querySelector('.mobile-assistant-heading');
+  expect(header?.querySelector('.ally-concept-portrait')).toBeInTheDocument();
+  expect(header?.querySelector('[data-voice-listening="true"]')).toBeInTheDocument();
+  act(()=>voice.handlers.onSpeakingChange(true));
+  expect(header?.querySelector('[data-voice-listening="true"]')).not.toBeInTheDocument();
+  act(()=>voice.handlers.onSpeakingChange(false));
+  expect(header?.querySelector('[data-voice-listening="true"]')).toBeInTheDocument();
   act(() => voice.handlers.onDelegation('voice-turn', spoken('Plan my morning')));
   await waitFor(() => expect(voice.speak).toHaveBeenCalledWith('voice-turn', row.response));
   api.cachedAssistantRequests.mockReturnValue([row]);

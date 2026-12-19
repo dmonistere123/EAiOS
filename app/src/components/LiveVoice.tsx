@@ -13,10 +13,10 @@ export function voicePrompt(fragments: LiveTranscriptFragment[]): string {
 }
 const terminal=(row:RequestView)=>['completed','recovered','cancelled','interrupted'].includes(row.state);
 export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted,portraitMode=false,mobile=false,onActiveChange}:{mobile?:boolean;onActiveChange?:(active:boolean)=>void;portraitMode?:boolean;adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
- const [state,setState]=useState('off');const [error,setError]=useState('');const [captions,setCaptions]=useState<LiveTranscriptFragment[]>([]);const [muted,setMuted]=useState(false);
+ const [state,setState]=useState('off');const [speaking,setSpeaking]=useState(false);const [error,setError]=useState('');const [captions,setCaptions]=useState<LiveTranscriptFragment[]>([]);const [muted,setMuted]=useState(false);
  const session=useRef<VoiceLiveSession|null>(null);const generation=useRef(0);const binding=useRef<AssistantConversation|null>(null);
  const latest=useRef({conversation,history,disabled,onStart,onAccepted});latest.current={conversation,history,disabled,onStart,onAccepted};
- const stop=useCallback(()=>{generation.current++;const old=session.current;session.current=null;old?.dispose();setState('off');setMuted(false);},[]);
+ const stop=useCallback(()=>{generation.current++;const old=session.current;session.current=null;old?.dispose();setState('off');setSpeaking(false);setMuted(false);},[]);
  useEffect(()=>{onActiveChange?.(state!=='off');},[state,onActiveChange]);
  useEffect(()=>{
   if(!mobile)return;
@@ -33,14 +33,14 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
  },[conversation?.id,conversation?.profile]);
  async function start() {
   if(session.current||latest.current.disabled)return;
-  const epoch=++generation.current;setState('connecting');setError('');setCaptions([]);setMuted(false);
+  const epoch=++generation.current;setState('connecting');setSpeaking(false);setError('');setCaptions([]);setMuted(false);
   binding.current=latest.current.conversation ?? null;latest.current.onStart();
   const seen=new Set<string>();let queue=Promise.resolve();
   const live=new VoiceLiveSession({
    onReady:()=>{if(generation.current===epoch){setState('listening');live.instruct(`You are ${AGENT_NAME}, the voice assistant in 2EP. Refer to the application as 2EP. Outbound communications require the executive to approve in the 2EP Approvals module. Spoken agreement does not bypass that approval workflow.`);}},
-   onClosed:()=>{if(generation.current===epoch){session.current=null;generation.current++;setState('off');setMuted(false);}},
+   onClosed:()=>{if(generation.current===epoch){session.current=null;generation.current++;setState('off');setSpeaking(false);setMuted(false);}},
    onError:(message,fatal)=>{if(generation.current===epoch){setError(message);if(fatal)stop();}},
-   onSpeakingChange:speaking=>{if(generation.current===epoch)setState(speaking?'speaking':'listening');},
+   onSpeakingChange:value=>{if(generation.current===epoch)setSpeaking(value);},
    onTranscript:fragment=>{if(generation.current===epoch)setCaptions(current=>[...current,fragment].slice(-120));},
    onDelegation:(id,fragments)=>{
     if(generation.current!==epoch||seen.has(id))return;seen.add(id);
@@ -55,7 +55,7 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
       // Same durable request and approval path as the text composer. Never execute tools here.
       row=await adapter.createAssistantRequest!(prompt,[],binding.current?{id:binding.current.id,profile:binding.current.profile}:undefined);
      } catch {
-      if(generation.current===epoch){setError('Could not confirm the voice request. Check the conversation before trying again.');live.speak(id,'I could not confirm that request. Please check the chat before trying again.');}
+      if(generation.current===epoch){setError('Could not confirm the voice request. Check the conversation before trying again.');live.speak(id,'I could not confirm that request. Please check the chat before trying again.');setState('listening');}
       return;
      }
      const deadline=Date.now()+15*60*1000;
@@ -67,12 +67,12 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
        live.speak(id,row.response || (row.error?'2EP could not complete the request. Please check the chat.':'The request stopped without a final answer. Please check the chat.'));
        setState('listening');return;
       }
-      if(Date.now()>deadline){setError('This request is still running. Follow its progress in the chat.');live.speak(id,'This is taking longer. You can follow the request in the chat.');return;}
+      if(Date.now()>deadline){setError('This request is still running. Follow its progress in the chat.');live.speak(id,'This is taking longer. You can follow the request in the chat.');setState('listening');return;}
       await new Promise(resolve=>setTimeout(resolve,1500));
       if(generation.current!==epoch)return;
       try {const rows=await adapter.listAssistantRequests!();row=rows.find(r=>r.id===row.id)??row;}catch {setError('Connection interrupted. The saved request may still be running; it will not be resubmitted.');}
      }
-    }).catch(()=>{if(generation.current===epoch)setError('Voice could not finish this turn. Check the saved request in the chat.');});
+    }).catch(()=>{if(generation.current===epoch){setError('Voice could not finish this turn. Check the saved request in the chat.');setState('listening');}});
    },
   },conversation?.profile??null);
   session.current=live;
@@ -84,23 +84,25 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
    await live.start(toLiveHistory(turns));
   } catch(e){if(generation.current===epoch){setError(e instanceof Error?e.message:'Could not start voice.');stop();}}
  }
- if(mobile)return <div className="mobile-live-voice">
+ // Audio playback must not overwrite a pending work turn's listening state.
+ const listening=state==='listening'&&!speaking&&!muted;
+ if(mobile)return <div className="mobile-live-voice" data-voice-listening={listening}>
   {state==='off'?<>
    <button type="button" aria-label={`Start voice mode with ${AGENT_NAME}`} disabled={disabled} onClick={()=>void start()} className="mobile-live-start"><MobileIcon kind="mic"/></button>
    <p className="mobile-voice-status">Tap the microphone to talk. {AGENT_NAME} will answer aloud.</p>
   </>:<>
    <div className="mobile-live-actions"><button type="button" onClick={stop} className="mobile-live-end">End voice</button><button type="button" aria-label={muted?'Unmute microphone':'Mute microphone'} onClick={()=>{session.current?.setMuted(!muted);setMuted(!muted);}} className="mobile-live-mute">{muted?'Unmute':'Mute'}</button></div>
-   <p role="status" className="mobile-voice-status">{muted?'Microphone muted':state==='connecting'?'Connecting…':state==='working'?'Working on your request…':state==='speaking'?`${AGENT_NAME} is speaking`:'Listening — you can speak naturally'}</p>
+   <p role="status" className="mobile-voice-status">{muted?'Microphone muted':state==='connecting'?'Connecting…':state==='working'?'Working on your request…':speaking?`${AGENT_NAME} is speaking`:'Listening — you can speak naturally'}</p>
   </>}
   {error&&<p role="alert" className="text-xs text-risk">{error}</p>}
   {captions.length>0&&<details className="mobile-live-captions"><summary>Live captions</summary><div>{captions.map((c,i)=><span key={i}>{i===0||captions[i-1].speaker!==c.speaker?`\n${c.speaker==='user'?'You':AGENT_NAME}: `:''}{c.text}</span>)}</div><p>Work requests and answers are saved in the chat. Live captions last until the next voice session.</p></details>}
  </div>;
- return <div className={portraitMode ? "voice-portrait-controls" : "rounded-lg border border-edge bg-canvas p-3"}>
+ return <div className={portraitMode ? "voice-portrait-controls" : "rounded-lg border border-edge bg-canvas p-3"} data-voice-listening={listening}>
   <div className="flex flex-wrap items-center gap-3">
    {state==='off'?<button type="button" disabled={disabled} onClick={()=>void start()} className={portraitMode ? "voice-portrait-start" : "rounded-lg bg-signal px-3 py-2 text-sm font-semibold text-canvas disabled:opacity-50"}>Start voice mode</button>:<>
     <button type="button" onClick={stop} className="rounded-lg border border-risk px-3 py-2 text-sm">End voice mode</button>
     <button type="button" onClick={()=>{session.current?.setMuted(!muted);setMuted(!muted);}} className="text-sm text-signal">{muted?'Unmute microphone':'Mute microphone'}</button>
-    <span role="status" className="text-xs text-ink-dim">{muted?'Microphone muted':state==='connecting'?'Connecting…':state==='working'?'Working on your request…':state==='speaking'?`${AGENT_NAME} is speaking`:'Listening — you can speak naturally'}</span>
+    <span role="status" className="text-xs text-ink-dim">{muted?'Microphone muted':state==='connecting'?'Connecting…':state==='working'?'Working on your request…':speaking?`${AGENT_NAME} is speaking`:'Listening — you can speak naturally'}</span>
    </>}
   </div>
   {state==='off'&&!portraitMode&&<p className="mt-2 text-xs text-ink-dim">Uses your Hermes live voice settings. Spoken work requests use the same approvals as typed requests.</p>}

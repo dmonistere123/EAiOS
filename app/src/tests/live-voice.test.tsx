@@ -18,7 +18,7 @@ it('routes voice through the durable request path once per delegation and speaks
 });
 it('does not automatically retry an ambiguous submission',async()=>{
  const create=vi.spyOn(hermes,'createAssistantRequest').mockRejectedValue(new Error('network'));
- await start();act(()=>mocks.handlers.onDelegation('d1',[fragment]));await screen.findByText(/Could not confirm the voice request/);expect(create).toHaveBeenCalledTimes(1);
+ const view=await start();act(()=>mocks.handlers.onDelegation('d1',[fragment]));await screen.findByText(/Could not confirm the voice request/);expect(create).toHaveBeenCalledTimes(1);expect(view.container.querySelector('[data-voice-listening]')).toHaveAttribute('data-voice-listening','true');
 });
 it('ends voice when switching conversations and ignores late delegations',async()=>{
  const create=vi.spyOn(hermes,'createAssistantRequest');const view=await start();
@@ -28,3 +28,42 @@ it('ends voice when switching conversations and ignores late delegations',async(
 it('stops the microphone on End and on unmount',async()=>{const view=await start();fireEvent.click(screen.getByText('End voice mode'));expect(mocks.dispose).toHaveBeenCalledTimes(1);view.unmount();});
 it('does not start a provider session when configuration is unavailable',async()=>{mocks.status.mockResolvedValue({available:false});render(<LiveVoice history={[]} disabled={false} onStart={()=>{}} onAccepted={()=>{}}/>);fireEvent.click(screen.getByText('Start voice mode'));await screen.findByRole('alert');expect(mocks.start).not.toHaveBeenCalled();});
 it('joins transcript deltas into the latest user request',()=>{expect(voicePrompt([{...fragment,text:'Hello '},{...fragment,text:'there'},{...fragment,speaker:'assistant',text:'Hi'},{...fragment,text:'Please '},{...fragment,text:'help'}])).toBe('Please help');});
+
+it('shows listening only while connected, unmuted and not playing assistant audio',async()=>{
+ let connected:(()=>void)|undefined;
+ mocks.start.mockImplementation(()=>new Promise<void>(resolve=>{connected=()=>{mocks.handlers.onReady();resolve();};}));
+ const view=render(<LiveVoice portraitMode history={[]} disabled={false} onStart={()=>{}} onAccepted={()=>{}}/>);
+ const indicator=()=>view.container.querySelector('[data-voice-listening]');
+ expect(indicator()).toHaveAttribute('data-voice-listening','false');
+ fireEvent.click(screen.getByText('Start voice mode'));
+ await screen.findByText('Connecting…');
+ expect(indicator()).toHaveAttribute('data-voice-listening','false');
+ await act(async()=>connected!());
+ expect(indicator()).toHaveAttribute('data-voice-listening','true');
+ act(()=>mocks.handlers.onSpeakingChange(true));
+ expect(indicator()).toHaveAttribute('data-voice-listening','false');
+ expect(screen.getByRole('status')).toHaveTextContent('Ally is speaking');
+ act(()=>mocks.handlers.onSpeakingChange(false));
+ expect(indicator()).toHaveAttribute('data-voice-listening','true');
+ fireEvent.click(screen.getByText('Mute microphone'));
+ expect(indicator()).toHaveAttribute('data-voice-listening','false');
+ act(()=>{mocks.handlers.onSpeakingChange(true);mocks.handlers.onSpeakingChange(false);});
+ expect(indicator()).toHaveAttribute('data-voice-listening','false');
+ fireEvent.click(screen.getByText('Unmute microphone'));
+ expect(indicator()).toHaveAttribute('data-voice-listening','true');
+ fireEvent.click(screen.getByText('End voice mode'));
+ act(()=>mocks.handlers.onSpeakingChange(false));
+ expect(indicator()).toHaveAttribute('data-voice-listening','false');
+});
+it('does not show listening when commentary becomes quiet during pending work',async()=>{
+ let finish:((value:typeof row)=>void)|undefined;
+ vi.spyOn(hermes,'createAssistantRequest').mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+ const view=await start();
+ act(()=>mocks.handlers.onDelegation('work',[fragment]));
+ await screen.findByText('Working on your request…');
+ act(()=>{mocks.handlers.onSpeakingChange(true);mocks.handlers.onSpeakingChange(false);});
+ expect(screen.getByRole('status')).toHaveTextContent('Working on your request…');
+ expect(view.container.querySelector('[data-voice-listening]')).toHaveAttribute('data-voice-listening','false');
+ await act(async()=>finish!(row));
+ expect(view.container.querySelector('[data-voice-listening]')).toHaveAttribute('data-voice-listening','true');
+});
