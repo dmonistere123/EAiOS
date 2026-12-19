@@ -3,7 +3,7 @@ import { mkdirSync, chmodSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { dayRatings, emptyJournal, lanes, limits, quickHits, recurrenceMatches, validPlannerDate } from '../src/domain/planner.ts';
-import type { Attachment, Client, DayPlan, Journal, Lane, PlanSummary, PreviewDelegation, RepeatRule, Task, TaskSource, TaskState, TimeEntry } from '../src/domain/planner.ts';
+import type { Attachment, Client, DayPlan, Journal, Lane, PlanSummary, PreviewDelegation, RepeatRule, Task, TaskSource, TaskState, TimeBlock, TimeEntry } from '../src/domain/planner.ts';
 
 export class PlannerError extends Error {
   status:number;
@@ -132,13 +132,24 @@ export class PlannerStore {
    }
    if(kind==='archive')return db.prepare("SELECT body FROM tasks WHERE owner=? AND json_extract(body,'$.archived')=1 ORDER BY day DESC LIMIT 500").all(owner).map(parse<Task>);
    if(kind==='upcoming')return db.prepare("SELECT body FROM tasks WHERE owner=? AND day>? AND json_extract(body,'$.archived')=0 ORDER BY day,id LIMIT 500").all(owner,day).map(parse<Task>);
+   if(kind==='blocks')this.ensureBlocks(db);
+   if(kind==='blocks')return db.prepare('SELECT body FROM time_blocks WHERE owner=? ORDER BY rowid DESC').all(owner).map(parse);
+   if(kind==='block-time')return db.prepare("SELECT body FROM time_entries WHERE owner=? AND json_extract(body,'$.blockId') IS NOT NULL ORDER BY day,id").all(owner).map(parse<TimeEntry>);
    if(kind==='time')return db.prepare('SELECT body FROM time_entries WHERE owner=? AND day LIKE ? ORDER BY day,id').all(owner,day.slice(0,7)+'-%').map(parse<TimeEntry>);
    return invalid('Unknown Planner view.');
   });
  }
+ entry(owner:string,entryId:string){return this.transaction(db=>{const row=db.prepare('SELECT body FROM time_entries WHERE owner=? AND id=?').get(owner,line(entryId,80,true));return row?parse<TimeEntry>(row):absent();});}
+ private ensureBlocks(db:DatabaseSync){db.exec('CREATE TABLE IF NOT EXISTS time_blocks(owner TEXT NOT NULL,id TEXT NOT NULL,project_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(owner,id))');}
+ block(owner:string,blockId:string){return this.transaction(db=>{this.ensureBlocks(db);
+  const row=db.prepare('SELECT body FROM time_blocks WHERE owner=? AND id=?').get(owner,line(blockId,80,true));if(!row)return absent();
+  const block=parse<TimeBlock>(row),entries=db.prepare("SELECT body FROM time_entries WHERE owner=? AND json_extract(body,'$.blockId')=? AND json_extract(body,'$.projectId')=? ORDER BY day,json_extract(body,'$.started'),id").all(owner,block.id,block.projectId).map(parse<TimeEntry>);
+  return {block,entries};
+ });}
  history(owner:string,taskId:string){return this.transaction(db=>{const t=this.task(db,owner,taskId);return db.prepare('SELECT at,event,body FROM events WHERE owner=? AND task_id=? ORDER BY rowid DESC LIMIT 200').all(owner,t.id).map(r=>({at:r.at,event:r.event,task:parse<Task>(r)}));});}
  private action(db:DatabaseSync,owner:string,a:Record<string,unknown>,source?:TaskSource){
   const op=a.op;
+  if(op==='block-create'||op==='time-assign'||a.blockId)this.ensureBlocks(db);
   if(op==='create'||op==='crm'){
    if(op==='crm'&&!source)return absent();
    if(source){
@@ -207,12 +218,31 @@ export class PlannerStore {
    const client={id:clientId,name};
    db.prepare('INSERT INTO clients VALUES(?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET name_key=excluded.name_key,body=excluded.body').run(owner,clientId,key,JSON.stringify(client));return client;
   }
-  if(op==='time'){
+  if(op==='block-create'){
+   const projectId=line(a.projectId,80,true),name=line(a.name,140,true),clientName=line(a.clientName,140,true),hours=Number(a.hours);
+   if(!/^[a-f0-9-]{36}$/i.test(projectId)||!Number.isFinite(hours)||hours<=0||hours>100000||!Number.isInteger(hours*3600))return invalid('Enter a valid project and number of hours.');
+   const block={id:id(),projectId,name,clientName,seconds:hours*3600,createdAt:stamp()};
+   db.prepare('INSERT INTO time_blocks VALUES(?,?,?,?)').run(owner,block.id,projectId,JSON.stringify(block));return block;
+  }
+  if(op==='time-assign'){
+   const entryId=line(a.entryId,80,true),blockId=line(a.blockId??'',80);
+   const row=db.prepare('SELECT body FROM time_entries WHERE owner=? AND id=?').get(owner,entryId);if(!row)return absent();
+   const entry=parse<TimeEntry>(row);
+   if(blockId&&!db.prepare('SELECT 1 FROM time_blocks WHERE owner=? AND id=? AND project_id=?').get(owner,blockId,entry.projectId??''))return invalid('Choose a block for this project.');
+   if(blockId)entry.blockId=blockId;else delete entry.blockId;
+   db.prepare('UPDATE time_entries SET body=? WHERE owner=? AND id=?').run(JSON.stringify(entry),owner,entryId);return entry;
+  }
+  if(op==='time'||op==='time-edit'){
+   const oldRow=op==='time-edit'?db.prepare('SELECT body FROM time_entries WHERE owner=? AND id=?').get(owner,line(a.entryId,80,true)):undefined;
+   if(op==='time-edit'&&!oldRow)return absent();
+   const old=oldRow?parse<TimeEntry>(oldRow):undefined;
    const day=date(a.day),projectId=a.projectId?line(a.projectId,80,true):'',projectName=a.projectName?line(a.projectName,180,true):'';
+   if(old&&old.projectId!==projectId)return invalid('An entry cannot be moved to a different project.');
    if(projectId&&!/^[a-f0-9-]{36}$/i.test(projectId))return invalid('Choose a valid project.');
    if(Boolean(projectId)!==Boolean(projectName))return invalid('Choose a valid project.');
-   const clientId=a.clientId?line(a.clientId,80,true):projectOnlyClient;
+   const clientId=old?old.clientId:a.clientId?line(a.clientId,80,true):projectOnlyClient;
    if(clientId===projectOnlyClient){if(!projectId)return invalid('Choose a project or client.');db.prepare('INSERT OR IGNORE INTO clients VALUES(?,?,?,?)').run(owner,projectOnlyClient,'__project_time_without_client__',JSON.stringify({id:projectOnlyClient,name:'No client'}));}
+   if(typeof a.crmClientName==='string'&&clientId!==projectOnlyClient){const clientName=line(a.crmClientName,140,true);db.prepare('INSERT INTO clients VALUES(?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET body=excluded.body').run(owner,clientId,'crm:'+clientId,JSON.stringify({id:clientId,name:clientName}));}
    const r=db.prepare('SELECT body FROM clients WHERE owner=? AND id=?').get(owner,clientId);
    if(!r)return absent();
    const tc=(x:unknown)=>{const s=line(x,8,true);if(!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(s))return invalid('Enter valid start and end times.');const [h,m,z=0]=s.split(':').map(Number);return {s,v:h*3600+m*60+z};};
@@ -232,8 +262,10 @@ export class PlannerStore {
    };
    const seconds=(instant(end.v)-instant(start.v))/1000;
    if(end.v<=start.v||seconds<=0||seconds>86400)return invalid('End time must be after start time on the same day.');
-   const entry:TimeEntry={id:id(),day,clientId,clientName:clientId===projectOnlyClient?'':parse<Client>(r).name,...(projectId?{projectId,projectName}:{}),started:start.s,ended:end.s,timezone,seconds,notes:line(a.notes??'',8000)};
-   db.prepare('INSERT INTO time_entries VALUES(?,?,?,?,?)').run(owner,entry.id,day,clientId,JSON.stringify(entry));return entry;
+   const blockId=a.blockId?line(a.blockId,80,true):'';
+   if(blockId&&!db.prepare('SELECT 1 FROM time_blocks WHERE owner=? AND id=? AND project_id=?').get(owner,blockId,projectId))return invalid('Choose a block for this project.');
+   const entry:TimeEntry={...(blockId?{blockId}:{}),id:old?.id??id(),day,clientId,clientName:clientId===projectOnlyClient?'':parse<Client>(r).name,...(projectId?{projectId,projectName}:{}),started:start.s,ended:end.s,timezone,seconds,notes:line(a.notes??'',8000)};
+   if(old)db.prepare('UPDATE time_entries SET day=?,body=? WHERE owner=? AND id=?').run(day,JSON.stringify(entry),owner,entry.id);else db.prepare('INSERT INTO time_entries VALUES(?,?,?,?,?)').run(owner,entry.id,day,clientId,JSON.stringify(entry));return entry;
   }
   if(!['edit','place','state','follow','archive','restore','order','delegate','mock-deliver','delegate-decide'].includes(String(op)))return invalid('Unknown Planner action.');
   const t=this.task(db,owner,a.id);

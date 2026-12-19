@@ -1,0 +1,3 @@
+export interface ProjectModuleStatus {enabled:boolean;canEnable:boolean;revision:string}
+async function request<T>(method:string,body?:unknown):Promise<T>{const r=await fetch('/api/modules/projects',{method,credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});const v=await r.json();if(!r.ok)throw Error(v.error??'Project settings are unavailable.');return v;}
+export const projectModule={status:()=>request<ProjectModuleStatus>('GET'),enable:(revision:string)=>request<{enabled:boolean;changed:boolean}>('POST',{revision,confirm:true})};

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { existsSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import {ErmStore} from './ermStore.ts';
 import { ERM_OWNER } from './ermStore.ts';
 import { validPlannerDate } from '../src/domain/planner.ts';
 import { PlannerError, PlannerStore } from './plannerStore.ts';
@@ -55,7 +56,7 @@ export async function handlePlannerApi(req:IncomingMessage,res:ServerResponse,ct
    if(route==='/session'&&method==='GET')json(res,200,{owner:ownerId});
    else if(route==='/summary'&&method==='GET')json(res,200,store.summary(ownerId,on));
    else if(route==='/day'&&method==='GET')json(res,200,store.day(ownerId,on));
-   else if(route==='/agenda'&&method==='GET')json(res,200,store.ranges(ownerId,on,url.searchParams.get('view')??''));
+   else if(route==='/agenda'&&method==='GET'){const view=url.searchParams.get('view')??'';if(['blocks','block-time'].includes(view)&&!baseModules().enabled.includes('projects'))throw new PlannerError(403,'Projects is not enabled.');json(res,200,store.ranges(ownerId,on,view));}
    else if(route==='/history'&&method==='GET')json(res,200,store.history(ownerId,url.searchParams.get('id')??''));
    else if(route==='/crm'&&method==='GET'){
     const source=readCrmFollowUp(baseModules().enabled.includes('erm')?root:undefined,url.searchParams.get('contact'),url.searchParams.get('note'));
@@ -68,10 +69,18 @@ export async function handlePlannerApi(req:IncomingMessage,res:ServerResponse,ct
     let action:Record<string,unknown>;
     try{action=JSON.parse(raw.toString('utf8'));if(!action||Array.isArray(action)||typeof action!=='object')throw Error();}
     catch{throw new PlannerError(400,'Invalid Planner command.');}
-    if(action.op==='time'&&action.projectId){
-     if(!baseModules().enabled.includes('projects'))throw new PlannerError(409,'Projects is not available.');
-     const projects=new ProjectStore(root);try{const project=projects.get(String(action.projectId));if(!project||project.archivedAt)throw new PlannerError(409,'Choose an active project.');action.projectName=project.title;}finally{projects.close();}
+    delete action.crmClientName;
+    const blockAction=['block-create','time-assign','time-edit'].includes(String(action.op))||!!action.blockId;
+    if(blockAction&&!baseModules().enabled.includes('projects'))throw new PlannerError(403,'Projects is not enabled.');
+    if(action.op==='time-assign'||action.op==='time-edit'){
+     const existing=store.entry(ownerId,String(action.entryId??''));if(!existing.projectId)throw new PlannerError(400,'This entry does not belong to a project.');
+     if(action.op==='time-edit'&&action.projectId!==existing.projectId)throw new PlannerError(400,'An entry cannot be moved to a different project.');action.projectId=existing.projectId;
     }
+    if((action.op==='time'||blockAction)&&action.projectId){
+     if(!baseModules().enabled.includes('projects'))throw new PlannerError(409,'Projects is not available.');
+     const projects=new ProjectStore(root);try{const project=projects.get(String(action.projectId));if(!project||project.archivedAt||project.status==='closed')throw new PlannerError(409,'Choose an open or paused project.');action.projectName=project.title;if(action.op==='time'&&action.crmClientId){if(!baseModules().enabled.includes('erm'))throw new PlannerError(409,'E-CRM is not enabled.');const contact=new ErmStore(root).contact(String(action.crmClientId));if(contact.archived)throw new PlannerError(409,'Choose an active client.');action.clientId=contact.id;action.crmClientName=contact.name;projects.linkContact(project.id,{id:contact.id,name:contact.name,company:contact.company,title:contact.title});}else delete action.crmClientName;}finally{projects.close();}
+    }
+    if(action.op==='block-create'&&!action.projectId)throw new PlannerError(400,'Choose a project.');
     if(['delegate','mock-deliver','delegate-decide'].includes(String(action.op)))throw new PlannerError(403,'The simulated preview actions are not enabled in production.');
     if(action.op==='crm'){
      const source=readCrmFollowUp(baseModules().enabled.includes('erm')?root:undefined,action.contactId,action.noteId);

@@ -48,3 +48,7 @@ dismissed-mutex.sqlite*
 # Private meeting recordings and per-box access settings
 recordings/
 recordings.local.json
+
+modules.local.json.before-projects-*
+
+modules.local.json.pending-*

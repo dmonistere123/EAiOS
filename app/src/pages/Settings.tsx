@@ -1,3 +1,4 @@
+import {ProjectModuleSettings} from '../components/ProjectModuleSettings';
 import { AGENT_NAME } from '../config';
 import { useOutletContext } from 'react-router-dom';
 import { TickerSettings } from '../components/TickerSettings';
@@ -233,6 +234,7 @@ export default function Settings() {
       </header>
 
       <div className="grid gap-4 lg:grid-cols-2">
+        <ProjectModuleSettings/>
         {modules?.includes('ticker') && <TickerSettings />}
         <HumanAssistantPanel />
         <ApiKeysPanel />

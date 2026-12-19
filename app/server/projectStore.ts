@@ -4,7 +4,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface ProjectRow {id:string;title:string;purpose:string;createdAt:string;archivedAt:string|null;taskId:string|null}
+export type ProjectStatus = 'open'|'paused'|'closed'|'archived';
+export interface ProjectRow {status:ProjectStatus;id:string;title:string;purpose:string;createdAt:string;archivedAt:string|null;taskId:string|null}
 export interface SourceMatch {sourceId:string;name:string;chunkNo:number;content:string}
 /** Project files, artifacts and indexed evidence stay in a single durable database. */
 export class ProjectStore {
@@ -20,10 +21,14 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),origin TEXT NOT NULL,name TEXT NOT NULL,data BLOB NOT NULL,created_at TEXT NOT NULL,UNIQUE(project_id,origin));
       CREATE TABLE IF NOT EXISTS project_contacts (project_id TEXT NOT NULL REFERENCES projects(id),contact_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project_id,contact_id));
       CREATE VIRTUAL TABLE IF NOT EXISTS project_chunks USING fts5(source_id UNINDEXED,project_id UNINDEXED,chunk_no UNINDEXED,content);`);
+    const columns=this.db.prepare('PRAGMA table_info(projects)').all() as {name:string}[];
+    if(!columns.some(c=>c.name==='status')) {
+      this.db.exec("ALTER TABLE projects ADD COLUMN status TEXT NOT NULL DEFAULT 'open'; UPDATE projects SET status='archived' WHERE archived_at IS NOT NULL;");
+    }
   }
   close(){this.db.close();}
   get(id:string){return this.list(true).find(p=>p.id===id);}
-  list(includeArchived=false){return this.db.prepare(`SELECT p.id,p.title,p.purpose,p.created_at AS createdAt,p.archived_at AS archivedAt,l.task_id AS taskId FROM projects p LEFT JOIN planner_links l ON l.project_id=p.id ${includeArchived?'':'WHERE p.archived_at IS NULL'} ORDER BY p.created_at DESC,p.rowid DESC`).all() as unknown as ProjectRow[];}
+  list(includeArchived=false){return this.db.prepare(`SELECT p.id,p.title,p.purpose,p.status,p.created_at AS createdAt,p.archived_at AS archivedAt,l.task_id AS taskId FROM projects p LEFT JOIN planner_links l ON l.project_id=p.id ${includeArchived?'':'WHERE p.archived_at IS NULL'} ORDER BY p.created_at DESC,p.rowid DESC`).all() as unknown as ProjectRow[];}
   create(input:{title:string;purpose?:string;taskId?:string}) {
     const title=typeof input.title==='string'?input.title.trim():'';
     const purpose=typeof input.purpose==='string'?input.purpose.trim():'';
@@ -37,7 +42,8 @@ export class ProjectStore {
       this.db.exec('COMMIT'); return {id,created:true};
     } catch(e){this.db.exec('ROLLBACK');throw e;}
   }
-  setArchived(id:string,archived:boolean){return Number(this.db.prepare('UPDATE projects SET archived_at=? WHERE id=?').run(archived?new Date().toISOString():null,id).changes)>0;}
+  setArchived(id:string,archived:boolean){return this.setStatus(id,archived?'archived':'open');}
+  setStatus(id:string,status:ProjectStatus){if(!['open','paused','closed','archived'].includes(status))throw new Error('Invalid project status');return Number(this.db.prepare('UPDATE projects SET status=?,archived_at=? WHERE id=?').run(status,status==='archived'?new Date().toISOString():null,id).changes)>0;}
   update(id:string,title:string,purpose:string){
     if(typeof title!=='string'||!title.trim()||title.length>180||typeof purpose!=='string'||purpose.length>8000)throw new Error('Invalid project details');
     return Number(this.db.prepare('UPDATE projects SET title=?,purpose=? WHERE id=? AND archived_at IS NULL').run(title.trim(),purpose.trim(),id).changes)>0;
@@ -107,6 +113,7 @@ export class ProjectStore {
     const old=this.db.prepare('SELECT id FROM project_artifacts WHERE project_id=? AND origin=?').get(projectId,origin);if(old)return String(old.id);
     const id=randomUUID();this.db.prepare('INSERT INTO project_artifacts VALUES(?,?,?,?,?,?)').run(id,projectId,origin,name,data,new Date().toISOString());return id;
   }
+  projectsForContact(contactId:string){return this.db.prepare('SELECT p.id,p.title,p.status,p.archived_at AS archivedAt FROM projects p JOIN project_contacts c ON c.project_id=p.id WHERE c.contact_id=? ORDER BY p.created_at DESC,p.rowid DESC').all(contactId);}
   contacts(projectId:string){return this.db.prepare('SELECT body FROM project_contacts WHERE project_id=?').all(projectId).map(r=>JSON.parse(String(r.body)) as {id:string;name:string;company:string;title:string});}
   linkContact(projectId:string,contact:{id:string;name:string;company:string;title:string},remove=false){if(remove)this.db.prepare('DELETE FROM project_contacts WHERE project_id=? AND contact_id=?').run(projectId,contact.id);else this.db.prepare('INSERT INTO project_contacts VALUES(?,?,?) ON CONFLICT(project_id,contact_id) DO UPDATE SET body=excluded.body').run(projectId,contact.id,JSON.stringify(contact));}
 

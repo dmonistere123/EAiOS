@@ -1,3 +1,4 @@
+import {handleProjectModule} from './projectModule.ts';
 import {handleRecordingApi} from './recordingApi.ts';
 import {PROJECT_UPLOAD_BODY_BYTES} from '../src/domain/uploadLimits.ts';
 import {changeNewsletterReference} from './newsletterReferences.ts';
@@ -227,6 +228,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
       } catch {json(res,503,JSON.stringify({error:'This Today source is unavailable. Refresh to try again.'}));}
       return true;
     }
+    if(await handleProjectModule(req,res,ctx,readJsonBody))return true;
     if(path==='/api/modules' && req.method==='GET'){json(res,200,JSON.stringify(moduleConfig(dataRoot)));return true;}
     if (path === '/api/executive-insights' || path === '/api/executive-insights/generate') {
       res.setHeader('cache-control','no-store');

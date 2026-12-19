@@ -265,7 +265,7 @@ export default function DailyPlanner(){
     <CaptureContainer className={card}>{mobile?<summary className="flex items-center text-sm font-semibold text-signal">＋ Add a task</summary>:<h2 className="mb-3 text-base font-semibold">Quick capture</h2>}<div className={mobile?'pt-3':''}><Capture key={day} on={day} tasks={plan.tasks} send={send}/></div></CaptureContainer>
     {crm&&<details className={card} open={params.get('source')==='sample-crm'}><summary className="cursor-pointer text-sm text-signal">{plannerPreviewEnabled?'Add a sample E-CRM follow-up':'Add this E-CRM follow-up'}</summary><div className="mt-3"><p className="mb-2 text-xs text-ink-dim">{crm.title} · {plannerPreviewEnabled?'synthetic source':'linked to the saved E-CRM note'}.</p><Capture key={day+'-crm'} on={day} tasks={plan.tasks} send={send} source={crm}/></div></details>}
     <details open={!mobile} className="planner-more"><summary className={mobile?"text-sm text-signal":"hidden"}>More planning tools</summary><section className="flex flex-wrap items-center gap-2" aria-label="Plan actions">
-     <TimeTracking key={day} compact={modules.includes('projects')} initialDate={day} allowProjectCreate={modules.includes('projects')}/>
+     {modules.includes('projects')?<Link className={button} to="/projects?view=time">Track time in Projects</Link>:<TimeTracking key={day} initialDate={day} allowProjectCreate={false}/>}
      {modules.includes('projects')&&<QuickProject/>}
      <button className={button} onClick={exportShareable}>Export Shareable Tasks</button>
      <button className={button} onClick={async()=>{const next=shiftDay(day,1);if(await send({op:'carry',from:day,to:next}))setDay(next);}}>Plan Tomorrow</button>
