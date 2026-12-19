@@ -339,3 +339,11 @@ argument, or install v0.1.25 through Settings → App Settings on existing machi
 ## v0.1.30 installer and updater
 
 Bare Bones/Core includes Daily Planner; Complete/Full includes Projects. Projects may be enabled on Core as the `projects` addon in the existing module configuration. Updates preserve each installation's edition and configured addons. When Projects is disabled, private time entries remain accessible in Daily Planner. The updater checks for active project requests and backs up project databases before activation. Voice, DCR and external accounts still require per-box configuration. Personalized builds retain their custom release process and are not replaced by the standard updater.
+
+## v0.1.32 Mobile and Recordings
+
+Base/Core/Bare Bones and Full/Complete include Recordings in The App Stack and the mobile Talk/Chat/Planner interface. Pepper/Austin keeps its own identity and artwork. Projects remains off unless explicitly selected; no edition or agent configuration is changed by this update.
+
+Fresh installs may add `--recordings-origin PRIVATE_HTTPS_TAILSCALE_ORIGIN --recordings-owner-login EXECUTIVE_TAILSCALE_LOGIN`. These options configure an already existing private HTTPS front door; they do not create network routes. Existing installations can use the private `scripts/configure-recordings.mjs` helper described in [v0.1.32 release notes](RELEASE-NOTES-v0.1.32.md). Without setup, the Recordings page explains the requirement and protects all audio endpoints.
+
+The release prepares a cached Whisper base model and selects its sidecar Python environment for local transcription. Runtime audio is not sent to a transcription service. Briefs/Q&A use the existing OpenRouter connection only after explicit user consent. Keep the phone unlocked and recording screen open. Online update backups now include recording audio, transcripts, replies and access settings; active upload/transcription/analysis blocks an update.

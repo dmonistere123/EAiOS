@@ -1,5 +1,6 @@
 import { AGENT_NAME } from '../config';
-import { useEffect, useRef, useState } from 'react';
+import { MobileIcon } from './MobileIcon';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { hermes } from '../adapters';
 import type { AssistantConversation, RequestView } from '../domain/assistantRequest';
 import type { ChatMessage } from '../domain/types';
@@ -11,11 +12,19 @@ export function voicePrompt(fragments: LiveTranscriptFragment[]): string {
  return [...turns].reverse().find(t=>t.speaker==='user')?.text.trim().slice(0,12000) ?? '';
 }
 const terminal=(row:RequestView)=>['completed','recovered','cancelled','interrupted'].includes(row.state);
-export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted,portraitMode=false}:{portraitMode?:boolean;adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
+export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted,portraitMode=false,mobile=false,onActiveChange}:{mobile?:boolean;onActiveChange?:(active:boolean)=>void;portraitMode?:boolean;adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
  const [state,setState]=useState('off');const [error,setError]=useState('');const [captions,setCaptions]=useState<LiveTranscriptFragment[]>([]);const [muted,setMuted]=useState(false);
  const session=useRef<VoiceLiveSession|null>(null);const generation=useRef(0);const binding=useRef<AssistantConversation|null>(null);
  const latest=useRef({conversation,history,disabled,onStart,onAccepted});latest.current={conversation,history,disabled,onStart,onAccepted};
- const stop=()=>{generation.current++;const old=session.current;session.current=null;old?.dispose();setState('off');setMuted(false);};
+ const stop=useCallback(()=>{generation.current++;const old=session.current;session.current=null;old?.dispose();setState('off');setMuted(false);},[]);
+ useEffect(()=>{onActiveChange?.(state!=='off');},[state,onActiveChange]);
+ useEffect(()=>{
+  if(!mobile)return;
+  const suspend=()=>{if(session.current){stop();setError('Voice ended. Tap the microphone to reconnect when you’re ready.');}};
+  const hidden=()=>{if(document.visibilityState==='hidden')suspend();};
+  document.addEventListener('visibilitychange',hidden);window.addEventListener('offline',suspend);
+  return()=>{document.removeEventListener('visibilitychange',hidden);window.removeEventListener('offline',suspend);};
+ },[mobile,stop]);
  useEffect(()=>()=>{generation.current++;session.current?.dispose();session.current=null;},[]);
  useEffect(()=>{
   if(session.current && (conversation?.id!==binding.current?.id || conversation?.profile!==binding.current?.profile)) stop();
@@ -75,6 +84,17 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
    await live.start(toLiveHistory(turns));
   } catch(e){if(generation.current===epoch){setError(e instanceof Error?e.message:'Could not start voice.');stop();}}
  }
+ if(mobile)return <div className="mobile-live-voice">
+  {state==='off'?<>
+   <button type="button" aria-label={`Start voice mode with ${AGENT_NAME}`} disabled={disabled} onClick={()=>void start()} className="mobile-live-start"><MobileIcon kind="mic"/></button>
+   <p className="mobile-voice-status">Tap the microphone to talk. {AGENT_NAME} will answer aloud.</p>
+  </>:<>
+   <div className="mobile-live-actions"><button type="button" onClick={stop} className="mobile-live-end">End voice</button><button type="button" aria-label={muted?'Unmute microphone':'Mute microphone'} onClick={()=>{session.current?.setMuted(!muted);setMuted(!muted);}} className="mobile-live-mute">{muted?'Unmute':'Mute'}</button></div>
+   <p role="status" className="mobile-voice-status">{muted?'Microphone muted':state==='connecting'?'Connecting…':state==='working'?'Working on your request…':state==='speaking'?`${AGENT_NAME} is speaking`:'Listening — you can speak naturally'}</p>
+  </>}
+  {error&&<p role="alert" className="text-xs text-risk">{error}</p>}
+  {captions.length>0&&<details className="mobile-live-captions"><summary>Live captions</summary><div>{captions.map((c,i)=><span key={i}>{i===0||captions[i-1].speaker!==c.speaker?`\n${c.speaker==='user'?'You':AGENT_NAME}: `:''}{c.text}</span>)}</div><p>Work requests and answers are saved in the chat. Live captions last until the next voice session.</p></details>}
+ </div>;
  return <div className={portraitMode ? "voice-portrait-controls" : "rounded-lg border border-edge bg-canvas p-3"}>
   <div className="flex flex-wrap items-center gap-3">
    {state==='off'?<button type="button" disabled={disabled} onClick={()=>void start()} className={portraitMode ? "voice-portrait-start" : "rounded-lg bg-signal px-3 py-2 text-sm font-semibold text-canvas disabled:opacity-50"}>Start voice mode</button>:<>

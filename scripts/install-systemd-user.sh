@@ -31,6 +31,12 @@ if [[ ! -x "$EAIOS_ROOT/sidecar/.venv/bin/python" ]]; then
   exit 1
 fi
 
+# Also reached by older Settings updaters: finish local transcription preparation
+# before replacing any running unit. Cached models make subsequent runs inexpensive.
+if [[ -f "$EAIOS_ROOT/scripts/prepare-recordings-model.py" ]]; then
+  "$EAIOS_ROOT/sidecar/.venv/bin/python" "$EAIOS_ROOT/scripts/prepare-recordings-model.py"
+fi
+
 # Install EAiOS-managed publishing instructions and executor for this release.
 if [[ "${EAIOS_PRESERVE_HERMES_WORKFLOWS:-0}" != 1 && -f "$EAIOS_ROOT/scripts/install-linkedin-workflow.py" ]]; then
   "$EAIOS_ROOT/sidecar/.venv/bin/python" "$EAIOS_ROOT/scripts/install-linkedin-workflow.py"

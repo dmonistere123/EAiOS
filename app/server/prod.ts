@@ -1,3 +1,6 @@
+import {recordingPolicy} from './recordingAccess.ts';
+import {startRecordingWorker} from './recordingWorker.ts';
+import {startRecordingAI} from './recordingAI.ts';
 import {startDcrScanner} from './dcrProduction.ts';
 import {handlePodcastPromo,startPodcastPromos} from './podcastPromo.ts';
 import { createAssistantServer } from './assistantServer.ts';
@@ -344,6 +347,7 @@ if (isMain) {
   assistantRequests(config.apiCtx.dataRoot ?? config.apiCtx.eaiosRoot, config.apiCtx.hermesHome);
   if(moduleConfig(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot).enabled.includes('projects'))assistantRequests(join(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot,'projects'),config.apiCtx.hermesHome);
   const server = createEaiosServer(config);
+  try{if(recordingPolicy(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot)){const worker=startRecordingWorker(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot);const stopAI=startRecordingAI(config.apiCtx);server.on('close',()=>{worker.stop();stopAI();});}}catch{console.warn('Recordings access needs configuration; other modules remain available.');}
   const stopScanner=startDcrScanner(config.apiCtx);server.on('close',stopScanner);
   if(moduleConfig(config.apiCtx.dataRoot??config.apiCtx.eaiosRoot).enabled.includes('podcasts'))server.on('close',startPodcastPromos(config.apiCtx,config.knowledgeUrl));
   if(config.port===5173&&process.env.EAIOS_ASSISTANT_ORIGIN){

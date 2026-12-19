@@ -29,14 +29,16 @@ export function assertIdle(options) {
     [join(knowledgeDir(options), 'knowledge.db'), "SELECT COUNT(*) AS count FROM podcasts WHERE status IN ('pending','processing','queued','running')"],
     [join(options.dataRoot, 'podcast-promos', 'jobs.db'), "SELECT COUNT(*) AS count FROM jobs WHERE status IN ('queued','running')"],
     [join(options.dataRoot, 'erm-data', 'erm.db'), "SELECT COUNT(*) AS count FROM erm_jobs WHERE state='running' AND lease_until > " + Date.now()],
+    [join(options.dataRoot, 'recordings', 'recordings.sqlite'), "SELECT COUNT(*) AS count FROM recordings WHERE json_extract(body,'$.state') IN ('uploading','queued','transcribing')"],
+    [join(options.dataRoot, 'recordings', 'recordings.sqlite'), "SELECT COUNT(*) AS count FROM replies WHERE state IN ('queued','sending')"],
     [join(options.dataRoot, 'projects', 'assistant-requests', 'requests.sqlite'), "SELECT COUNT(*) AS count FROM requests WHERE json_valid(data) AND json_extract(data,'$.state') IN ('queued','running')"],
   ]) {
     if (!existsSync(path)) continue;
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      const table = sql.includes('FROM requests') ? 'requests' : sql.includes('FROM erm_jobs') ? 'erm_jobs' : sql.includes('FROM tasks') ? 'tasks' : sql.includes('FROM jobs') ? 'jobs' : 'podcasts';
+      const table = sql.includes('FROM recordings') ? 'recordings' : sql.includes('FROM replies') ? 'replies' : sql.includes('FROM requests') ? 'requests' : sql.includes('FROM erm_jobs') ? 'erm_jobs' : sql.includes('FROM tasks') ? 'tasks' : sql.includes('FROM jobs') ? 'jobs' : 'podcasts';
       if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && db.prepare(sql).get().count > 0) {
-        throw new Error('Work, podcast generation, or an E-CRM review is active. Wait for it to finish before installing.');
+        throw new Error('Work, audio upload/transcription, meeting analysis, podcast generation, or an E-CRM review is active. Wait for it to finish before installing.');
       }
     } finally { db.close(); }
   }
@@ -53,6 +55,7 @@ export async function backupPersistentData(options, backupDir) {
     [join(options.dataRoot, 'social-data', 'social.db'), 'social.db'],
     [join(options.dataRoot, 'erm-data', 'erm.db'), 'erm.db'],
     [join(options.dataRoot, 'planner-data', 'planner.db'), 'planner.db'],
+    [join(options.dataRoot, 'recordings', 'recordings.sqlite'), 'recordings.sqlite'],
     [join(options.dataRoot, 'podcast-promos', 'jobs.db'), 'podcast-promos.db'],
     [join(options.hermesHome, 'eaios', 'dcr', 'kanban.db'), 'dcr.db'],
   ]) {
@@ -66,7 +69,7 @@ export async function backupPersistentData(options, backupDir) {
   if(existsSync(calendarFile)){copyFileSync(calendarFile,join(backupDir,'today-calendars.json'));chmodSync(join(backupDir,'today-calendars.json'),0o600);}
   const accountsFile=join(options.dataRoot,'social-data','accounts.json');
   if(existsSync(accountsFile)) { copyFileSync(accountsFile,join(backupDir,'social-accounts.json')); chmodSync(join(backupDir,'social-accounts.json'),0o600); }
-  for (const name of ['modules.local.json', 'dcr.local.json', 'settings.local.json', 'dismissed.json', 'notify-state.json']) {
+  for (const name of ['modules.local.json', 'recordings.local.json', 'dcr.local.json', 'settings.local.json', 'dismissed.json', 'notify-state.json']) {
     const path = join(options.dataRoot, name);
     if (existsSync(path)) { copyFileSync(path, join(backupDir, name)); chmodSync(join(backupDir, name), 0o600); }
   }
@@ -177,6 +180,7 @@ export async function installRelease(releaseId, options = {}) {
     await run('ffprobe', ['-version'], { env });
     await run('uv', ['venv', '.venv', '--python', '3.11'], { cwd: join(preparedRoot, 'sidecar'), env });
     await run('uv', ['pip', 'install', '--python', '.venv/bin/python', '-r', 'requirements.txt'], { cwd: join(preparedRoot, 'sidecar'), env });
+    if(existsSync(join(preparedRoot,'scripts','prepare-recordings-model.py')))await run(join(preparedRoot,'sidecar','.venv','bin','python'),['scripts/prepare-recordings-model.py'],{cwd:preparedRoot,env});
     (opts.idleCheck || assertIdle)(opts);
     step('Backing up databases and local settings');
     const backupDir = join(opts.stateDir, 'release-backups', `${Date.now()}-${sha}`);

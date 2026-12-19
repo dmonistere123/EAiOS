@@ -8,6 +8,7 @@ import {liveTravel} from './live/LiveTravelAdapter';
  */
 import type { HermesAdapter } from './interfaces';
 import { hermes as mock } from './mock/MockHermesAdapter';
+import { mockMobileRequests } from './mock/MockMobileRequests';
 import { live, mapArtifactRow } from './live/LiveHermesAdapter';
 import { composio as mockComposio } from './mock/MockComposioAdapter';
 import { liveComposio } from './live/LiveComposioAdapter';
@@ -29,6 +30,8 @@ export const hermes: HermesAdapter = travelOnly ? new Proxy(mock, {get(target, p
   const value = Reflect.get(target, property, receiver); return typeof value === 'function' ? value.bind(target) : value;
 }}) : useLive ? live : mock;
 export const adapterMode: 'live' | 'mock' = useLive ? 'live' : 'mock';
+// Mobile uses the identical durable request client in production; preview stays synthetic.
+export const mobileAssistant = useLive ? live : mockMobileRequests(mock);
 // LiveComposioAdapter self-detects a missing/invalid key and falls back to mock.
 export const composio = liveComposio;
 // Live mode: sidecar-backed, self-detects a down sidecar → mock fallback.
@@ -51,3 +54,9 @@ export const today: typeof liveToday = useLive ? liveToday : {
 
 export { travelHandoff, assistantTask } from './travelHandoff';
 export { erm } from './erm';
+
+import {liveRecordings} from './recordings';
+import {mockRecordings} from './mock/MockRecordings';
+export const recordings=useLive?liveRecordings:mockRecordings;
+export {recordingDrafts} from './recordingDrafts';
+export {syncRecordingDraft} from './recordings';

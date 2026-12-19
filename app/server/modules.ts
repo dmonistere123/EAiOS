@@ -1,7 +1,7 @@
 import {dcrPolicy} from './dcrProduction.ts';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-export const coreModules=['daily-planner','today','assistant','staff','connections','approvals','schedule','travel','knowledge','skills','artifacts','usage','insights','backup','settings'];
+export const coreModules=['recordings','daily-planner','today','assistant','staff','connections','approvals','schedule','travel','knowledge','skills','artifacts','usage','insights','backup','settings'];
 export const fullOnlyModules=['ticker'];
 export const optionalModules=['podcasts','social','erm','projects'];
 export function moduleConfig(dataRoot:string){

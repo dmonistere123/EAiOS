@@ -1,3 +1,4 @@
+import {handleRecordingApi} from './recordingApi.ts';
 import {PROJECT_UPLOAD_BODY_BYTES} from '../src/domain/uploadLimits.ts';
 import {changeNewsletterReference} from './newsletterReferences.ts';
 import {discussNewsletter,applyNewsletterRevision} from './newsletterDiscussion.ts';
@@ -199,6 +200,7 @@ async function routeApiRequest(req: IncomingMessage, res: ServerResponse, ctx: A
   const settingsFile = join(dataRoot, 'settings.local.json');
 
   try {
+    if(await handleRecordingApi(req,res,ctx))return true;
     if(await handleProjectApi(req,res,ctx,readJsonBody,requireSameOriginJson))return true;
     if(['/api/social/newsletter/drafts','/api/social/newsletter/generate','/api/social/newsletter/banner','/api/social/newsletter/references','/api/social/newsletter/discuss','/api/social/newsletter/apply'].includes(path)){
       res.setHeader('cache-control','no-store');

@@ -119,6 +119,10 @@ while [[ $# -gt 0 ]]; do
     --agent-name=*)          EAIOS_AGENT_NAME="${1#*=}"; shift ;;
     --executive-name)        EAIOS_EXECUTIVE_NAME="$2"; shift 2 ;;
     --executive-name=*)      EAIOS_EXECUTIVE_NAME="${1#*=}"; shift ;;
+    --recordings-origin) EAIOS_RECORDINGS_ORIGIN="$2"; shift 2 ;;
+    --recordings-origin=*) EAIOS_RECORDINGS_ORIGIN="${1#*=}"; shift ;;
+    --recordings-owner-login) EAIOS_RECORDINGS_OWNER_LOGIN="$2"; shift 2 ;;
+    --recordings-owner-login=*) EAIOS_RECORDINGS_OWNER_LOGIN="${1#*=}"; shift ;;
     --telegram-home-chat-id) EAIOS_TELEGRAM_HOME_CHAT_ID="$2"; shift 2 ;;
     --telegram-home-chat-id=*) EAIOS_TELEGRAM_HOME_CHAT_ID="${1#*=}"; shift ;;
     -h|--help)               sed -n '2,45p' "$0"; exit 0 ;;
@@ -264,6 +268,10 @@ else
 fi
 log_success "2EP repo ready at $EAIOS_ROOT"
 node "$EAIOS_ROOT/scripts/configure-edition.mjs" "${EAIOS_DATA_ROOT:-$EAIOS_ROOT}" "${EAIOS_EDITION:-full}"
+if [[ -n "${EAIOS_RECORDINGS_ORIGIN:-}" || -n "${EAIOS_RECORDINGS_OWNER_LOGIN:-}" ]]; then
+  [[ -n "${EAIOS_RECORDINGS_ORIGIN:-}" && -n "${EAIOS_RECORDINGS_OWNER_LOGIN:-}" ]] || fail "Recording access needs both --recordings-origin and --recordings-owner-login."
+  node "$EAIOS_ROOT/scripts/configure-recordings.mjs" "${EAIOS_DATA_ROOT:-$EAIOS_ROOT}" "$EAIOS_RECORDINGS_ORIGIN" "$EAIOS_RECORDINGS_OWNER_LOGIN"
+fi
 
 # ---------------------------------------------------------------------------
 # 4. App npm dependencies
@@ -285,6 +293,7 @@ if [[ ! -x .venv/bin/python ]]; then
   uv venv .venv --python 3.11
 fi
 uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python "$EAIOS_ROOT/scripts/prepare-recordings-model.py"
 log_success "Sidecar venv ready"
 
 if command -v "$EAIOS_ROOT/sidecar/.venv/bin/playwright" >/dev/null 2>&1; then

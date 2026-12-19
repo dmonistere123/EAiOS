@@ -191,7 +191,7 @@ const viewNames={day:'Day plan',upcoming:'Upcoming',history:'Past days',archive:
 type View=keyof typeof viewNames;
 type Crm={contactId:string;noteId:string;title:string};
 export default function DailyPlanner(){
- const {isNarrow=false,modules=[]}=useOutletContext<{isNarrow?:boolean;modules?:string[]}>()??{};
+ const {isNarrow=false,modules=[],mobile=false}=useOutletContext<{isNarrow?:boolean;modules?:string[];mobile?:boolean}>()??{};
  const [params]=useSearchParams();
  const crmContact=params.get('contact'),crmNote=params.get('note');
  const [day,setDay]=useState(()=>validPlannerDate(params.get('on'))?params.get('on')!:localDay()),[view,setView]=useState<View>('day');
@@ -203,6 +203,12 @@ export default function DailyPlanner(){
  const [pending,setPending]=useState<{encoded:string;key:string}|null>(null);
  const fail=useCallback((e:unknown)=>{setError(err(e));if(e instanceof PlannerRequestError&&e.status===401)setSession(null);},[]);
  const reload=useCallback(()=>setRefresh(n=>n+1),[]);
+ useEffect(()=>{
+  if(!mobile)return;
+  const visible=()=>{if(document.visibilityState==='visible')reload();};
+  window.addEventListener('online',reload);window.addEventListener('focus',reload);document.addEventListener('visibilitychange',visible);
+  return()=>{window.removeEventListener('online',reload);window.removeEventListener('focus',reload);document.removeEventListener('visibilitychange',visible);};
+ },[mobile,reload]);
  useEffect(()=>{let alive=true;void planner.session().then(s=>{if(alive)setSession(s.owner);}).catch(e=>{if(alive){setSession(null);fail(e);}});return()=>{alive=false;};},[fail]);
  useEffect(()=>{
   if(!session){setLoaded(null);setRows([]);setCrm(null);return;}
@@ -246,24 +252,25 @@ export default function DailyPlanner(){
   setMessage('Shareable tasks exported. Journal, task notes, and files were excluded.');
  }
  const today=localDay();
+ const CaptureContainer=mobile?'details':'section';
  return <div className="max-w-6xl space-y-5 pb-7">
-  <header className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-signal">{plannerPreviewEnabled?'Private preview · test data only':'Your daily plan'}</p><h1 className="mt-1 text-2xl font-semibold">Daily Planner</h1><p className="mt-1 text-sm text-ink-dim">What am I choosing to accomplish?</p></div>{plannerPreviewEnabled&&session&&<button className={button} onClick={()=>void planner.signOut().then(()=>{setSession(null);setPending(null);setMessage('');setError('');}).catch(fail)}>Sign out of Planner</button>}</header>
+  <header className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-signal">{plannerPreviewEnabled?'Private preview · test data only':'Your daily plan'}</p><h1 className="mt-1 text-2xl font-semibold">{mobile?'1–3–5 Planner':'Daily Planner'}</h1><p className="mt-1 text-sm text-ink-dim">What am I choosing to accomplish?</p></div>{plannerPreviewEnabled&&session&&<button className={button} onClick={()=>void planner.signOut().then(()=>{setSession(null);setPending(null);setMessage('');setError('');}).catch(fail)}>Sign out of Planner</button>}</header>
   {error&&<p role="alert" className="rounded-lg border border-warn/40 p-3 text-sm text-warn">{error}</p>}
   {message&&<p role="status" className="text-sm text-signal">{message}</p>}
   {session===undefined?<p>Checking your session…</p>:!session&&!plannerPreviewEnabled?<p>Daily Planner is unavailable. Reload this page to try again.</p>:!session?<form className={card+' flex max-w-lg flex-col gap-3'} onSubmit={signIn}><h2>Sign in to the preview</h2><label className="text-xs">Preview access code<input type="password" autoComplete="off" required className={input} value={pass} onChange={e=>setPass(e.target.value)}/></label><div><button className={primary} disabled={busy}>Sign in</button></div><p className="text-xs text-ink-dim">Use a synthetic account code. Do not enter your 2EP or ECP-Engage password.</p></form>:<>
    <div className="flex flex-wrap items-center gap-2"><button className={button} onClick={()=>selectDay(shiftDay(day,-1))} aria-label="Previous day">←</button><input className={input+' !w-auto'} aria-label="Viewing date" type="date" value={day} onChange={e=>selectDay(e.target.value)}/><button className={button} onClick={()=>selectDay(shiftDay(day,1))} aria-label="Next day">→</button><button className={button} onClick={()=>{selectDay(today);setView('day');}}>Today</button><button className={button} onClick={reload}>Refresh plan</button>
-   <nav className="contents" aria-label="Planner views">{Object.entries(viewNames).map(([key,name])=><button className={view===key?primary:button} key={key} aria-pressed={view===key} onClick={()=>{setView(key as View);setRows([]);setMessage('');}}>{name}</button>)}</nav></div>
+   <nav className="contents" aria-label="Planner views">{mobile?<select aria-label="Planner view" className={input+' !w-auto'} value={view} onChange={e=>{setView(e.target.value as View);setRows([]);setMessage('');}}>{Object.entries(viewNames).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select>:Object.entries(viewNames).map(([key,name])=><button className={view===key?primary:button} key={key} aria-pressed={view===key} onClick={()=>{setView(key as View);setRows([]);setMessage('');}}>{name}</button>)}</nav></div>
    <fieldset disabled={busy} className="min-w-0 space-y-4">
    {loading?<p className="text-sm text-ink-dim">Loading private plan…</p>:view==='day'?plan&&<>
-    <section className={card}><h2 className="mb-3 text-base font-semibold">Quick capture</h2><Capture key={day} on={day} tasks={plan.tasks} send={send}/></section>
+    <CaptureContainer className={card}>{mobile?<summary className="flex items-center text-sm font-semibold text-signal">＋ Add a task</summary>:<h2 className="mb-3 text-base font-semibold">Quick capture</h2>}<div className={mobile?'pt-3':''}><Capture key={day} on={day} tasks={plan.tasks} send={send}/></div></CaptureContainer>
     {crm&&<details className={card} open={params.get('source')==='sample-crm'}><summary className="cursor-pointer text-sm text-signal">{plannerPreviewEnabled?'Add a sample E-CRM follow-up':'Add this E-CRM follow-up'}</summary><div className="mt-3"><p className="mb-2 text-xs text-ink-dim">{crm.title} · {plannerPreviewEnabled?'synthetic source':'linked to the saved E-CRM note'}.</p><Capture key={day+'-crm'} on={day} tasks={plan.tasks} send={send} source={crm}/></div></details>}
-    <section className="flex flex-wrap items-center gap-2" aria-label="Plan actions">
+    <details open={!mobile} className="planner-more"><summary className={mobile?"text-sm text-signal":"hidden"}>More planning tools</summary><section className="flex flex-wrap items-center gap-2" aria-label="Plan actions">
      <TimeTracking key={day} compact={modules.includes('projects')} initialDate={day} allowProjectCreate={modules.includes('projects')}/>
      {modules.includes('projects')&&<QuickProject/>}
      <button className={button} onClick={exportShareable}>Export Shareable Tasks</button>
      <button className={button} onClick={async()=>{const next=shiftDay(day,1);if(await send({op:'carry',from:day,to:next}))setDay(next);}}>Plan Tomorrow</button>
      {plan.previousOpen&&<button className={button} onClick={()=>void send({op:'carry',from:plan.previousOpen?.day,to:day})}>Bring forward open tasks from {plan.previousOpen.day} ({plan.previousOpen.count})</button>}
-    </section>
+    </section></details>
     <div className="grid grid-cols-1 gap-4" aria-label="Task lanes">{lanes.map(l=>{
      const tasks=plan.tasks.filter(t=>t.lane===l);
      return <section key={l} className={card+(l!=='backlog'?' border-signal/50 bg-signal/5':'')}><h2 className={l==='one'?'text-[22px] font-semibold text-signal':l!=='backlog'?'text-lg font-semibold text-signal':'text-base font-semibold'}>{laneLabels[l]}</h2><p className={(l==='one'?'text-base':'text-xs')+' text-ink-dim'}>{tasks.length?tasks.filter(t=>t.state==='done').length+' of '+tasks.length+' done':l==='one'?'Choose your most important result.':'No tasks here.'}</p><ul className="mt-2">{tasks.map(t=><TaskRow key={t.id} t={t} tasks={plan.tasks} files={plan.files[t.id]} work={plan.delegations[t.id]} send={send} reload={reload} fail={fail} projectsEnabled={modules?.includes('projects')??false}/>)}</ul></section>;

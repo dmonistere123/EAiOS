@@ -10,8 +10,10 @@ import { hermes } from '../adapters';
 import type { AssistantConversation, RequestView } from '../domain/assistantRequest';
 import type { ChatMessage } from '../domain/types';
 import type { AssistantAttachment } from '../adapters/interfaces';
+// Unsent mobile drafts survive tab navigation in memory only.
+const mobileDrafts = new Map<string, string>();
 const done = (r: RequestView) => ['completed', 'recovered', 'cancelled', 'interrupted'].includes(r.state);
-export function AssistantRequests({ adapter = hermes, attachFiles, onSaveResponse, selection, onSelect, onRows, voiceTarget, initialPrompt = '' }: { adapter?: Partial<Pick<typeof hermes,'cachedAssistantRequests'|'listAssistantRequests'|'createAssistantRequest'|'cancelAssistantRequest'|'getSessionTranscript'>>; attachFiles?: (files:File[])=>Promise<AssistantAttachment[]>; onSaveResponse?:(row:RequestView)=>Promise<void>; initialPrompt?: string; voiceTarget?: HTMLElement | null; selection?: AssistantConversation | null; onSelect?: (value: AssistantConversation | null) => void; onRows?: (rows: RequestView[]) => void } = {}) {
+export function AssistantRequests({ mobile = false, voiceOnly = false, adapter = hermes, attachFiles, onSaveResponse, selection, onSelect, onRows, voiceTarget, initialPrompt = '' }: { mobile?: boolean; voiceOnly?: boolean; adapter?: Partial<Pick<typeof hermes,'cachedAssistantRequests'|'listAssistantRequests'|'createAssistantRequest'|'cancelAssistantRequest'|'getSessionTranscript'>>; attachFiles?: (files:File[])=>Promise<AssistantAttachment[]>; onSaveResponse?:(row:RequestView)=>Promise<void>; initialPrompt?: string; voiceTarget?: HTMLElement | null; selection?: AssistantConversation | null; onSelect?: (value: AssistantConversation | null) => void; onRows?: (rows: RequestView[]) => void } = {}) {
   const [localSelection, setLocalSelection] = useState<AssistantConversation | null>(null);
   const conversation = selection === undefined ? localSelection : selection;
   const selectionKey = `${conversation?.profile ?? ''}:${conversation?.id ?? ''}`;
@@ -31,7 +33,10 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const [openChunk, setOpenChunk] = useState<string | null>(null);
   const [rows, setRows] = useState<RequestView[]>(() => adapter.cachedAssistantRequests?.() ?? []);
-  const [draft, setDraft] = useState(initialPrompt);
+  const [draft, setDraftState] = useState(() => initialPrompt || (mobile ? mobileDrafts.get(selectionKey) ?? '' : ''));
+  const setDraft = (value: string) => { setDraftState(value); if(mobile) mobileDrafts.set(selectionKey,value); };
+  const [online,setOnline] = useState(navigator.onLine);
+  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
   const draftSelectionRef=useRef(selectionKey);
   const inputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -43,7 +48,15 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
   const [connection, setConnection] = useState('');
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  const [liveVoiceActive,setLiveVoiceActive] = useState(false);
   const voice = useVoice(text => { setDraft(text); void send(text); }, setDraft);
+  const {cancelListening,stopSpeaking}=voice;
+  useEffect(() => {
+    if(!mobile)return;
+    const hide=()=>{if(document.visibilityState==='hidden'){cancelListening();stopSpeaking();}};
+    document.addEventListener('visibilitychange',hide);
+    return()=>document.removeEventListener('visibilitychange',hide);
+  },[mobile,cancelListening,stopSpeaking]);
   useEffect(() => {
     let active = true; let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -55,6 +68,8 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
     return () => { active = false; clearTimeout(timer); };
   }, []);
   async function send(text = draft) {
+    if (mobile && liveVoiceActive) return;
+    if (mobile && !online) { setError('You’re offline. Your draft has not been sent.'); return; }
     if (submittingRef.current || loadingFiles || historyLoading || historyError || conversationBusy || (!text.trim() && !attachments.length)) return;
     voice.cancelListening(false);
     const sentFrom = selectionKey;
@@ -102,7 +117,7 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
   useEffect(() => {
     let cancelled = false;
     following.current = true; setAwayFromBottom(false); setHistory([]); setHistoryError('');
-    if(draftSelectionRef.current!==selectionKey)setDraft(''); draftSelectionRef.current=selectionKey; setAttachments([]); setPendingRequestId(null); setSessionNotice(''); setError('');
+    if(draftSelectionRef.current!==selectionKey)setDraft(mobile?mobileDrafts.get(selectionKey)??'':''); draftSelectionRef.current=selectionKey; setAttachments([]); setPendingRequestId(null); setSessionNotice(''); setError('');
     voice.cancelListening(false); voice.stopSpeaking();
     if (!conversation || !adapter.getSessionTranscript) { setBaselineIds(new Set()); setHistoryLoading(false); return; }
     const snapshot = rowsRef.current.filter(r => (r.conversationId ?? r.storedSessionId) === conversation.id);
@@ -130,30 +145,40 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
   }, [rows, history, conversation?.id]);
   function scrollToLatest() { following.current = true; setAwayFromBottom(false); scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }
   function newSession() {
-    if (submitting || loadingFiles) return;
+    if (submitting || loadingFiles || liveVoiceActive) return;
     voice.cancelListening(false);
     voice.stopSpeaking();
     setDraft(''); setAttachments([]); setError(''); setOpenChunk(null);
     initialized.current = true; select(null); setPendingRequestId(null); setHistory([]); setBaselineIds(new Set()); following.current = true;
-    setSessionNotice('New conversation ready. Your earlier conversations are saved in the Conversations sidebar.');
+    setSessionNotice(mobile?'New conversation ready. Your earlier conversations are saved under Saved conversations.':'New conversation ready. Your earlier conversations are saved in the Conversations sidebar.');
     promptRef.current?.focus();
   }
-  return <section aria-label="Assistant requests" className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+  const liveVoiceControl = <LiveVoice mobile={mobile} portraitMode={!!voiceTarget} adapter={adapter} conversation={conversation} history={[...history,...visibleRows.flatMap(row => [{id:row.id+'-user',role:'you' as const,text:row.text,at:row.createdAt},...(row.response?[{id:row.id+'-reply',role:'ally' as const,text:row.response,at:row.updatedAt}]:[])])]} disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || attachments.length > 0 || (mobile && !online)} onActiveChange={setLiveVoiceActive} onStart={() => { initialized.current=true; voice.cancelListening(false);voice.stopSpeaking();promptRef.current?.blur(); }} onAccepted={row => { setRows(current => [...current.filter(r=>r.id!==row.id),row]);setPendingRequestId(row.id);initialized.current=true; }} />;
+  if (mobile && voiceOnly) return <section aria-label="Voice conversation" className="mobile-voice-requests">
+    {voiceTarget === null ? null : voiceTarget ? createPortal(liveVoiceControl, voiceTarget) : liveVoiceControl}
+    {conversation && <p className="mobile-voice-conversation-title">{conversation.title}</p>}
+    {connection && <p role="status" className="text-xs text-warn">{connection}</p>}
+    {historyLoading && <p role="status">Loading conversation…</p>}
+    {historyError && <p role="alert" className="text-xs text-risk">{historyError}</p>}
+    {sessionNotice && <p role="status" className="text-xs text-ink-dim">{sessionNotice}</p>}
+    <button type="button" disabled={submitting || loadingFiles || liveVoiceActive} onClick={newSession} className="mobile-new-voice-session">New Session</button>
+  </section>;
+  return <section aria-label="Assistant requests" className={'flex min-h-0 min-w-0 flex-1 flex-col gap-4'+(mobile?' mobile-requests':'')}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold">{conversation?.title || `Conversation with ${AGENT_NAME}`}</h2>
       <div className="flex flex-wrap gap-2">
 
-        <button type="button" onClick={() => setConversationHeight(null)} title="Restore the normal conversation size" className="rounded-lg border border-edge px-3 py-2 text-sm text-ink hover:bg-canvas-overlay focus-visible:outline-2 focus-visible:outline-signal">Snap Back</button>
-        <button type="button" onClick={newSession} disabled={submitting || loadingFiles} title="Start a separate conversation. Earlier conversations and running work remain saved." className="rounded-lg border border-signal/50 bg-signal/10 px-3 py-2 text-sm font-semibold text-ink hover:bg-signal/20 focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50">New Session</button>
+        {!mobile && <button type="button" onClick={() => setConversationHeight(null)} title="Restore the normal conversation size" className="rounded-lg border border-edge px-3 py-2 text-sm text-ink hover:bg-canvas-overlay focus-visible:outline-2 focus-visible:outline-signal">Snap Back</button>}
+        <button type="button" onClick={newSession} disabled={submitting || loadingFiles || liveVoiceActive} title="Start a separate conversation. Earlier conversations and running work remain saved." className="rounded-lg border border-signal/50 bg-signal/10 px-3 py-2 text-sm font-semibold text-ink hover:bg-signal/20 focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50">New Session</button>
       </div>
     </div>
     {sessionNotice && <p role="status" className="text-xs text-ink-dim">{sessionNotice}</p>}
-    <p className="text-xs text-ink-dim">Choose a saved conversation to continue it, or start a New Session.</p>
+    {!mobile && <p className="text-xs text-ink-dim">Choose a saved conversation to continue it, or start a New Session.</p>}
     {connection && <p role="status" className="text-sm text-warn">{connection}</p>}
     <div ref={scrollRef} aria-label="Conversation messages" onScroll={() => { const el = scrollRef.current; if (el) { const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; following.current = near; setAwayFromBottom(!near); } }} style={conversationHeight === null ? undefined : { height: conversationHeight, flex: 'none' }} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden [overflow-wrap:anywhere]">
       {historyLoading && <p role="status">Loading conversation…</p>}
       {historyError && <p role="alert" className="text-sm text-risk">{historyError}</p>}
-      {history.filter(m => m.text.trim()).map(m => <div key={m.id} className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${m.role === 'you' ? 'ml-auto bg-signal/15' : 'bg-canvas-overlay'}`}>{m.text}</div>)}
+      {history.filter(m => m.text.trim()).map(m => <div key={m.id} className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${m.role === 'you' ? 'ml-auto bg-signal/15' : 'bg-canvas-overlay'}`}>{m.text}{mobile && m.role==='ally' && voice.playbackSupported && <button type="button" aria-label="Read saved response aloud" disabled={liveVoiceActive} className="mt-2 block text-xs text-signal" onClick={()=>voice.speaking?voice.stopSpeaking():voice.speak(m.text)}>{voice.speaking?'Stop reading':'Read aloud'}</button>}</div>)}
       {visibleRows.length === 0 && history.length === 0 && !historyLoading && <p className="text-sm text-ink-dim">Ask a question to start this conversation.</p>}
       {visibleRows.map(row => <article key={row.id} className="rounded-xl border border-edge p-4" aria-label={`Request ${row.id}`}>
 
@@ -166,7 +191,7 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
         {!!row.attachmentNames?.length && <p className="text-xs text-ink-dim">Attached: {row.attachmentNames.join(', ')}</p>}
         <div role="status" className="my-2 text-xs text-ink-dim">{row.progress}{!done(row) && ` · ${Math.max(0, Math.floor((now - Date.parse(row.createdAt)) / 1000))}s elapsed`}</div>
 
-        {row.response && <><p className="mt-3 whitespace-pre-wrap text-sm">{row.response}</p><CitationChips text={row.response} onOpen={setOpenChunk}/>{voice.playbackSupported && <button type="button" aria-label="Read response aloud" className="mt-2 text-xs text-signal" onClick={() => voice.speaking ? voice.stopSpeaking() : voice.speak(row.response)}>{voice.speaking ? 'Stop reading' : 'Read aloud'}</button>}</>}
+        {row.response && <><p className="mt-3 whitespace-pre-wrap text-sm">{row.response}</p><CitationChips text={row.response} onOpen={setOpenChunk}/>{voice.playbackSupported && <button type="button" aria-label="Read response aloud" disabled={liveVoiceActive} className="mt-2 text-xs text-signal" onClick={() => voice.speaking ? voice.stopSpeaking() : voice.speak(row.response)}>{voice.speaking ? 'Stop reading' : 'Read aloud'}</button>}</>}
         {!!row.projectSources?.length && <details className="mt-2 text-xs text-ink-dim"><summary>Project sources provided to Ally ({row.projectSources.length})</summary>{row.projectSources.map((source,i)=><div className="mt-2" key={source.sourceId+':'+source.chunkNo}><a className="text-signal" href={'/api/projects/'+row.projectId+'/sources/'+source.sourceId+'/file'}>[{i+1}] {source.name} · excerpt {source.chunkNo+1}</a><p className="whitespace-pre-wrap">{source.content}</p></div>)}</details>}
         {onSaveResponse && row.response && done(row) && <button className="mt-2 text-xs text-signal" type="button" onClick={()=>void onSaveResponse(row).catch(()=>setError('Could not save response to the project library.'))}>Save response to project library</button>}
         {row.error && <p className="mt-2 text-xs text-warn">{row.error}</p>}
@@ -177,27 +202,28 @@ export function AssistantRequests({ adapter = hermes, attachFiles, onSaveRespons
         }}>{row.cancelRequested ? 'Waiting for cancellation' : 'Cancel this request'}</button>}
       </article>)}
     </div>
-    <div role="separator" aria-label="Resize conversation" aria-orientation="horizontal" aria-valuemin={120} aria-valuemax={2000} aria-valuenow={Math.round(conversationHeight ?? scrollRef.current?.clientHeight ?? 120)} tabIndex={0}
+    {!mobile && <div role="separator" aria-label="Resize conversation" aria-orientation="horizontal" aria-valuemin={120} aria-valuemax={2000} aria-valuenow={Math.round(conversationHeight ?? scrollRef.current?.clientHeight ?? 120)} tabIndex={0}
       title="Drag to resize the conversation, or use the up and down arrow keys"
       onPointerDown={e => { resizeStart.current = { y: e.clientY, height: scrollRef.current?.clientHeight ?? 120 }; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={e => { if (resizeStart.current) setConversationHeight(Math.max(120, Math.min(2000, resizeStart.current.height + e.clientY - resizeStart.current.y))); }}
       onPointerUp={() => { resizeStart.current = null; }} onPointerCancel={() => { resizeStart.current = null; }}
       onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setConversationHeight(Math.max(120, Math.min(2000, (conversationHeight ?? scrollRef.current?.clientHeight ?? 120) + (e.key === 'ArrowDown' ? 40 : -40)))); } }}
-      className="-my-2 flex h-5 shrink-0 touch-none cursor-row-resize items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-signal"><span aria-hidden="true" className="h-1 w-16 rounded-full bg-edge" /></div>
+      className="-my-2 flex h-5 shrink-0 touch-none cursor-row-resize items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-signal"><span aria-hidden="true" className="h-1 w-16 rounded-full bg-edge" /></div>}
     {awayFromBottom && <button type="button" onClick={scrollToLatest} className="self-center rounded-full border border-edge px-4 py-2 text-xs text-signal">Jump to latest</button>}
-    {voiceTarget === null ? null : voiceTarget ? createPortal(<LiveVoice portraitMode={!!voiceTarget} adapter={adapter} conversation={conversation} history={[...history,...visibleRows.flatMap(row => [{id:row.id+'-user',role:'you' as const,text:row.text,at:row.createdAt},...(row.response?[{id:row.id+'-reply',role:'ally' as const,text:row.response,at:row.updatedAt}]:[])])]} disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || attachments.length > 0} onStart={() => { initialized.current=true; voice.cancelListening(false);voice.stopSpeaking(); }} onAccepted={row => { setRows(current => [...current.filter(r=>r.id!==row.id),row]);setPendingRequestId(row.id);initialized.current=true; }} />, voiceTarget) : <LiveVoice portraitMode={!!voiceTarget} adapter={adapter} conversation={conversation} history={[...history,...visibleRows.flatMap(row => [{id:row.id+'-user',role:'you' as const,text:row.text,at:row.createdAt},...(row.response?[{id:row.id+'-reply',role:'ally' as const,text:row.response,at:row.updatedAt}]:[])])]} disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || attachments.length > 0} onStart={() => { initialized.current=true; voice.cancelListening(false);voice.stopSpeaking(); }} onAccepted={row => { setRows(current => [...current.filter(r=>r.id!==row.id),row]);setPendingRequestId(row.id);initialized.current=true; }} />}
-    <form onSubmit={e => { e.preventDefault(); void send(); }} className="space-y-2">
-      <textarea ref={promptRef} aria-label={`New prompt for ${AGENT_NAME}`} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { voice.cancelListening(); return; } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder={conversation ? "Ask a follow-up…" : "Ask a question…"} className="w-full rounded-lg border border-edge bg-canvas p-3 text-sm [overflow-wrap:anywhere]" rows={3} />
-      <div className="flex flex-wrap items-center gap-3">
+    {voiceTarget === null ? null : voiceTarget ? createPortal(liveVoiceControl, voiceTarget) : liveVoiceControl}
+    <form hidden={mobile && liveVoiceActive} onSubmit={e => { e.preventDefault(); void send(); }} className="space-y-2">
+      <textarea ref={promptRef} aria-label={`New prompt for ${AGENT_NAME}`} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { voice.cancelListening(); return; } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder={conversation ? "Ask a follow-up…" : "Ask a question…"} className="w-full rounded-lg border border-edge bg-canvas p-3 text-sm [overflow-wrap:anywhere]" rows={mobile?2:3} />
+      <div className={mobile?"mobile-composer-actions":"flex flex-wrap items-center gap-3"}>
         <input ref={inputRef} aria-label="Attach handoff or files" type="file" multiple className="hidden" disabled={loadingFiles || submitting} onChange={e => { void upload(e.target.files); e.target.value = ''; }} />
         <button type="button" aria-label="Attach files" title={attachFiles ? 'Attach project documents (up to 20 MB each)' : 'Attach handoff.md or other files (up to 10 files, 20 MB total)'} disabled={loadingFiles || submitting} onClick={() => inputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-edge bg-canvas px-3 py-2 text-sm text-ink hover:border-signal/50 hover:bg-canvas-overlay focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="m21 11-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8L15 6" /></svg>
-          {loadingFiles ? 'Reading files…' : 'Attach files'}
+          {mobile?<span className="sr-only">Attach files</span>:loadingFiles ? 'Reading files…' : 'Attach files'}
         </button>
-        <button type="button" aria-label={`Speak to ${AGENT_NAME}`} disabled={!voice.supported || submitting} onClick={() => voice.listening ? voice.stopListening() : voice.startListening()} className="text-xs text-signal disabled:opacity-50">{voice.listening ? 'Stop listening' : 'Speak'}</button>
-        {voice.listening && <button type="button" className="text-xs" onClick={() => voice.cancelListening()}>Cancel dictation</button>}
-        <button type="submit" disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || (!draft.trim() && !attachments.length)} className="rounded-lg bg-signal px-4 py-2 text-sm text-canvas disabled:opacity-50">{submitting ? 'Saving request…' : 'Send'}</button>
+        {!mobile && <button type="button" aria-label={`Speak to ${AGENT_NAME}`} aria-pressed={voice.listening} disabled={!voice.supported || submitting} onClick={() => { if(voice.listening)voice.stopListening();else{voice.stopSpeaking();voice.startListening();} }} className="text-xs text-signal disabled:opacity-50">{voice.listening?'Stop listening':'Speak'}</button>}
+        {!mobile && voice.listening && <button type="button" className="text-xs" onClick={() => voice.cancelListening()}>Cancel dictation</button>}
+        <button type="submit" disabled={submitting || loadingFiles || historyLoading || !!historyError || conversationBusy || (mobile && !online) || (!draft.trim() && !attachments.length)} className={mobile?'mobile-send':'rounded-lg bg-signal px-4 py-2 text-sm text-canvas disabled:opacity-50'}>{submitting ? 'Saving request…' : 'Send'}</button>
       </div>
+      {voice.speaking && mobile && <button type="button" className="text-xs text-signal" onClick={voice.stopSpeaking}>Stop reading aloud</button>}
       {attachments.map((a, i) => <button type="button" className="mr-2 text-xs" key={i} onClick={() => setAttachments(current => current.filter((_, n) => n !== i))}>{a.name} ×</button>)}
       {voice.error && <p className="text-xs text-risk">{voice.error}</p>}
       {error && <p role="alert" className="text-sm text-risk">{error}</p>}

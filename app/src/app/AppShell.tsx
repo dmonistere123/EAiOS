@@ -10,7 +10,7 @@ import { adapterMode } from '../adapters';
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   selectActivityNewest, selectCronByNextRun, selectPendingApprovals, useRuntime, agentName,
 } from '../state/runtime';
@@ -245,6 +245,12 @@ export default function AppShell() {
   const pageHidesRail = location.pathname==='/dcr' || declaredRail?.length === 0;
   const showRail = !pageHidesRail && !isNarrow && !prefs.rightCollapsed;
   const pending = selectPendingApprovals(s).length;
+  // An explicit desktop link remains usable on a phone for this browser session.
+  const desktopRequested = new URLSearchParams(location.search).get('desktop') === '1';
+  useEffect(() => { if (desktopRequested) sessionStorage.setItem('2ep.desktop-view', '1'); }, [desktopRequested]);
+  if (viewportWidth < 768 && !desktopRequested && sessionStorage.getItem('2ep.desktop-view') !== '1' && ['/', '/today', '/daily-planner', '/assistant'].includes(location.pathname)) {
+    return <Navigate to={{ pathname: location.pathname === '/daily-planner' ? '/mobile/planner' : '/mobile/assistant', search: location.search }} state={location.state} replace/>;
+  }
 
   return (
     <div className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-canvas text-ink" style={{ '--ticker-height': !modules?.includes('ticker') ? '0px' : tickerHidden ? '24px' : '40px' } as CSSProperties}>
@@ -282,6 +288,7 @@ export default function AppShell() {
           />
         </div>
         <div className="product-header-actions">
+          <Link to="/mobile/assistant" className="rounded-lg border border-edge px-3 py-2 text-xs text-signal">Mobile view</Link>
           <button className="relative rounded-lg p-2 hover:bg-canvas-overlay" aria-label="Notifications">
             <span aria-hidden>🔔</span>
             {pending > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-warn" aria-label={`${pending} pending approvals`} />}
@@ -316,7 +323,7 @@ export default function AppShell() {
         {/* center */}
         <main className="min-w-0 flex-1 overflow-y-auto" id="main">
           <div className={'h-full max-w-6xl px-4 py-6 pb-24 md:px-6 lg:pb-6 '+(location.pathname==='/daily-planner'?'mr-auto':'mx-auto')}>
-            {moduleError?<p role="alert">Module configuration unavailable. Reload to try again.</p>:!modules?<p>Loading your modules…</p>:['social','podcasts','ticker','dcr','erm','daily-planner','projects'].includes(location.pathname.split('/')[1])&&!modules.includes(location.pathname.split('/')[1])?<p>This optional module is not enabled on this box.</p>:<>{import.meta.env.VITE_TRAVEL_HANDOFF==='1'&&<div className="mb-5 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm text-warn">STAGING · Separate sample data · Emails are captured, never sent · No provider booking</div>}<Outlet context={{ modules, isNarrow }} /></>}
+            {moduleError?<p role="alert">Module configuration unavailable. Reload to try again.</p>:!modules?<p>Loading your modules…</p>:['recordings','social','podcasts','ticker','dcr','erm','daily-planner','projects'].includes(location.pathname.split('/')[1])&&!modules.includes(location.pathname.split('/')[1])?<p>This optional module is not enabled on this box.</p>:<>{import.meta.env.VITE_TRAVEL_HANDOFF==='1'&&<div className="mb-5 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm text-warn">STAGING · Separate sample data · Emails are captured, never sent · No provider booking</div>}<Outlet context={{ modules, isNarrow }} /></>}
           </div>
         </main>
 

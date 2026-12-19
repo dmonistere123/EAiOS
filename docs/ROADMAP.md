@@ -13,7 +13,15 @@ success (spec §2) · tests green before commit.
 
 Weekly stable GitHub Release discovery, manual checks, confirmed staged installation, persistent data paths, online backups, and verified service recovery are implemented and tested. First stable release publication and a deployed-box release smoke test remain shipping gates. Central fleet inventory, remote rollout controls, and automatic release/backup retention remain future work.
 
-## Phase status
+## Product priorities recorded December 18, 2026
+
+- **F33 — 2EP Mobile (first implementation in `codex/mobile-planning`):** installable branded web app for both iPhone and Android; phone-specific 1–3–5 Planner and assistant microphone/chat access, sharing existing desktop records and history. Local browser/automated verification complete; actual phone voice/installation and live integration testing remain release gates. See [validation](MOBILE-VALIDATION-2026-12-18.md). Not deployed.
+- **F34 — Meeting recorder (personal rollout / shared release prepared):** record/import, local transcription, corrections, versioned briefs/Q&A, download history and optional Project transcript copies built in `codex/meeting-recorder`. Private owner access and durable recovery implemented; personal deployment verified, shared v0.1.32 prepared for approval/publication. See [implementation and rollout gates](MEETING-RECORDINGS-2026-12-19.md).
+- **F35 — Executive-office member access (later):** separate human logins and an inbox for explicitly assigned/shared work, with server-enforced permissions and audit history. Not scheduled.
+
+Full intent, observed reuse opportunities, limitations and acceptance gates: [Mobile and office ideas](MOBILE-AND-OFFICE-IDEAS-2026-12-18.md). These entries do not authorize production changes or enable new capabilities.
+
+## Earlier phase status
 
 | Phase | Scope | Status |
 |---|---|---|

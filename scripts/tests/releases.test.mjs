@@ -275,3 +275,28 @@ test('release backups include project documents and receipts and block active pr
   try {assert.equal(saved.prepare('SELECT data FROM files').get().data,'document');assert.match(receipts.prepare('SELECT data FROM requests').get().data,/completed/);}finally{saved.close();receipts.close();}
  } finally {knowledge.close();requests.close();}
 });
+
+test('recording audio, transcripts and replies are backed up online with WAL state and private access settings', async t => {
+  const dir=temp(t),opts={hermesHome:join(dir,'hermes'),dataRoot:join(dir,'data')},destination=join(dir,'backup');
+  mkdirSync(join(opts.dataRoot,'recordings'),{recursive:true});mkdirSync(opts.hermesHome);
+  const file=join(opts.dataRoot,'recordings','recordings.sqlite'),db=new DatabaseSync(file);
+  db.exec("PRAGMA journal_mode=WAL;CREATE TABLE recordings(body TEXT);INSERT INTO recordings VALUES ('reviewed transcript');CREATE TABLE chunks(bytes BLOB);INSERT INTO chunks VALUES (X'010203');CREATE TABLE replies(response TEXT);INSERT INTO replies VALUES ('meeting summary');");
+  writeFileSync(join(opts.dataRoot,'recordings.local.json'),JSON.stringify({origin:'https://owner.example.ts.net',ownerLogin:'owner@example.com'}),{mode:0o600});
+  await backupPersistentData(opts,destination);db.close();
+  const saved=new DatabaseSync(join(destination,'recordings.sqlite'),{readOnly:true});
+  assert.equal(saved.prepare('SELECT body FROM recordings').get().body,'reviewed transcript');assert.equal(saved.prepare('SELECT length(bytes) AS n FROM chunks').get().n,3);assert.equal(saved.prepare('SELECT response FROM replies').get().response,'meeting summary');saved.close();
+  assert.ok(readFileSync(join(destination,'recordings.local.json'),'utf8').includes('owner@example.com'));
+});
+test('uploads, transcription and meeting analysis block updates until their durable work is finished', t => {
+  const dir=temp(t),opts={hermesHome:join(dir,'hermes'),dataRoot:join(dir,'data')};mkdirSync(join(opts.dataRoot,'recordings'),{recursive:true});
+  const db=new DatabaseSync(join(opts.dataRoot,'recordings','recordings.sqlite'));db.exec('CREATE TABLE recordings(body TEXT);CREATE TABLE replies(state TEXT)');
+  for(const state of ['uploading','queued','transcribing']){db.prepare('INSERT INTO recordings VALUES(?)').run(JSON.stringify({state}));assert.throws(()=>assertIdle(opts),/active/);db.exec('DELETE FROM recordings');}
+  for(const state of ['queued','sending']){db.prepare('INSERT INTO replies VALUES(?)').run(state);assert.throws(()=>assertIdle(opts),/active/);db.exec('DELETE FROM replies');}
+  db.exec("INSERT INTO replies VALUES('completed')");db.prepare('INSERT INTO recordings VALUES(?)').run(JSON.stringify({state:'ready'}));assert.doesNotThrow(()=>assertIdle(opts));db.close();
+});
+test('recording enrollment validates private origins and preserves an existing owner and identity', async t => {
+  const {configureRecordings}=await import('../configure-recordings.mjs');const root=temp(t);
+  assert.throws(()=>configureRecordings(root,'http://public.example','owner@example.com'),/HTTPS/);
+  assert.equal(configureRecordings(root,'https://box.example.ts.net','owner@example.com'),true);
+  const before=readFileSync(join(root,'recordings.local.json'),'utf8');assert.equal(configureRecordings(root,'https://other.example.ts.net','other@example.com'),false);assert.equal(readFileSync(join(root,'recordings.local.json'),'utf8'),before);
+});

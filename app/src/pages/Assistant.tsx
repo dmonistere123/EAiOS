@@ -11,7 +11,7 @@ import { AssistantRequests } from '../components/AssistantRequests';
  * other agents' sessions open read-only in a drawer. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AssistantSessionRef, ChatMessage, DelegatedRun } from '../domain/types';
-import { hermes } from '../adapters';
+import { hermes, mobileAssistant, adapterMode } from '../adapters';
 import type { AssistantAttachment } from '../adapters/interfaces';
 import { Card, Drawer, SectionTitle, AgentStatusBadge } from '../components/ui';
 import { useVoice } from '../hooks/useVoice';
@@ -61,7 +61,10 @@ function SessionTranscriptDrawer({ session, profile, agentName: speakerName, onC
   );
 }
 
-export default function Assistant() {
+// Keep the active phone conversation across Planner/assistant tab navigation.
+// Message history remains in the shared backend; this is only an in-memory selection.
+let mobileConversationSelection: AssistantConversation | null = null;
+export default function Assistant({mobile = false, mobileView = 'voice'}: {mobile?: boolean; mobileView?: 'voice' | 'chat'} = {}) {
   const [voiceTarget, setVoiceTarget] = useState<HTMLDivElement | null>(null);
   const location=useLocation();
   const [insightBrief]=useState(()=>typeof location.state?.insightBrief==='string'?location.state.insightBrief.slice(0,16000):'');
@@ -95,12 +98,13 @@ export default function Assistant() {
   useEffect(() => { const timer = setTimeout(() => setSearchQuery(conversationQuery.trim()), 300); return () => clearTimeout(timer); }, [conversationQuery]);
   const [sessions, setSessions] = useState<AssistantSessionRef[]>([]);
   const [requestRows, setRequestRows] = useState<RequestView[]>([]);
-  const [selectedConversation, setSelectedConversation] = useState<AssistantConversation | null>(null);
+  const [selectedConversation, setSelectedConversation] = useState<AssistantConversation | null>(()=>mobile && !(mobileView === 'voice' && mobileConversationSelection?.source === 'telegram') ? mobileConversationSelection : null);
   const selectConversation = useCallback((value: AssistantConversation | null) => {
     setSelectedConversation(value);
+    if(mobile)mobileConversationSelection=value;
     if (value) localStorage.setItem('eaios.assistant.selectedConversation', JSON.stringify(value));
     else localStorage.removeItem('eaios.assistant.selectedConversation');
-  }, []);
+  }, [mobile]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -403,6 +407,26 @@ export default function Assistant() {
   };
 
   const busy = sending || streaming !== null;
+
+  if (mobile) return <div className={'mobile-assistant' + (mobileView === 'voice' ? ' mobile-assistant-voice' : ' mobile-assistant-text')}>
+    {mobileView === 'voice' ?
+    <header className="mobile-assistant-heading">
+      <h1>{AGENT_NAME}</h1>
+      <div aria-hidden="true" className={"ally-concept-portrait"+selectedArtwork().portraitClass}/>
+      <div ref={setVoiceTarget} className="mobile-voice-target"/>
+      {adapterMode==='mock'&&<p>Preview · sample responses</p>}
+    </header> : <header className="mobile-chat-heading"><h1>Chat with {AGENT_NAME}</h1></header>}
+    {mobileView === 'chat' && <details className="mobile-history"><summary>Saved conversations</summary>
+      <ConversationSearch query={conversationQuery} day={conversationDay} onQuery={setConversationQuery} onDay={setConversationDay}/>
+      {sessionListError && <p role="status" className="text-xs text-ink-dim">{sessionListError}</p>}
+      <select aria-label="Open saved conversation" value={selectedConversation?.id ?? ''} onChange={e => {
+        const session = allSessions.find(row => row.id === e.target.value);
+        if(session) selectConversation({id:session.id,title:session.title,source:session.source,profile:requestRows.find(r=>(r.conversationId??r.storedSessionId)===session.id)?.profile});
+      }}><option value="" disabled>Choose a conversation</option>{allSessions.filter(row=>!['kanban','tool'].includes(row.source)).map(row=><option key={row.id} value={row.id}>{row.title}</option>)}</select>
+    </details>}
+    {selectedConversation?.source === 'telegram' ? <TelegramHistory conversation={selectedConversation} onClose={()=>selectConversation(null)}/> : <AssistantRequests mobile voiceOnly={mobileView === 'voice'} adapter={mobileAssistant} voiceTarget={mobileView === 'voice' ? voiceTarget : null} initialPrompt={insightBrief} selection={selectedConversation} onSelect={selectConversation} onRows={setRequestRows}/>}
+
+  </div>;
 
   return (
     <div className="flex h-full flex-col gap-6">

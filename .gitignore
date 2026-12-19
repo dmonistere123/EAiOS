@@ -44,3 +44,7 @@ dcr.local.json
 planner-data/
 personal-build.json
 dismissed-mutex.sqlite*
+
+# Private meeting recordings and per-box access settings
+recordings/
+recordings.local.json
