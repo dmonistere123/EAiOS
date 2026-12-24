@@ -51,6 +51,7 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
     queue=queue.then(async()=>{
      if(generation.current!==epoch)return;
      setState('working');live.think(id,'2EP is handling your request.');
+     const progressAt=Date.now()+30_000;let progressSpoken=false;
      let row:RequestView;
      try {
       // Same durable request and approval path as the text composer. Never execute tools here.
@@ -67,6 +68,10 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
       if(terminal(row)) {
        live.speak(id,row.response || (row.error?'2EP could not complete the request. Please check the chat.':'The request stopped without a final answer. Please check the chat.'));
        setState('listening');return;
+      }
+      if(!progressSpoken && Date.now()>=progressAt && !row.stale) {
+       progressSpoken=true;
+       live.speak(id,/waiting for input/i.test(row.progress)?'I need your input in Hermes Desktop before I can continue.':row.state==='reconnecting'?'I’m still waiting for confirmation. Give me a moment.':'I’m still working on that—give me a moment.');
       }
       if(Date.now()>deadline){setError('This request is still running. Follow its progress in the chat.');live.speak(id,'This is taking longer. You can follow the request in the chat.');setState('listening');return;}
       await new Promise(resolve=>setTimeout(resolve,1500));
@@ -87,7 +92,8 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
  }
  // Audio playback must not overwrite a pending work turn's listening state.
  const listening=state==='listening'&&!speaking&&!muted;
- if(mobile)return <div className="mobile-live-voice" data-voice-listening={listening}>
+ const active=state!=='off'&&state!=='connecting'&&!muted;
+ if(mobile)return <div className="mobile-live-voice" data-voice-listening={listening} data-voice-active={active}>
   {state==='off'?<>
    <button type="button" aria-label={`Start voice mode with ${AGENT_NAME}`} disabled={disabled} onClick={()=>void start()} className="mobile-live-start"><MobileIcon kind="mic"/></button>
    <p className="mobile-voice-status">Tap the microphone to talk. {AGENT_NAME} will answer aloud.</p>
@@ -98,7 +104,7 @@ export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,
   {error&&<p role="alert" className="text-xs text-risk">{error}</p>}
   {captions.length>0&&<details className="mobile-live-captions"><summary>Live captions</summary><div>{captions.map((c,i)=><span key={i}>{i===0||captions[i-1].speaker!==c.speaker?`\n${c.speaker==='user'?'You':AGENT_NAME}: `:''}{c.text}</span>)}</div><p>Work requests and answers are saved in the chat. Live captions last until the next voice session.</p></details>}
  </div>;
- return <div className={portraitMode ? "voice-portrait-controls" : "rounded-lg border border-edge bg-canvas p-3"} data-voice-listening={listening}>
+ return <div className={portraitMode ? "voice-portrait-controls" : "rounded-lg border border-edge bg-canvas p-3"} data-voice-listening={listening} data-voice-active={active}>
   <div className="flex flex-wrap items-center gap-3">
    {state==='off'?<button type="button" disabled={disabled} onClick={()=>void start()} className={portraitMode ? "voice-portrait-start" : "rounded-lg bg-signal px-3 py-2 text-sm font-semibold text-canvas disabled:opacity-50"}>Start voice mode</button>:<>
     <button type="button" onClick={stop} className="rounded-lg border border-risk px-3 py-2 text-sm">End voice mode</button>

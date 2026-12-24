@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { GatewayRpcClient, createGatewayClient } from './allyGateway.ts';
 
 import type { AssistantRequest } from '../src/domain/assistantRequest.ts';
-interface Stored extends AssistantRequest { resumeTarget?: string; afterMessageId?: number; reconciliationAttempts?: number; cancelAcknowledged?: boolean; originalStoredSessionId?: string; fingerprint: string; prompt: string; phase: 'accepted' | 'creating' | 'dispatching' | 'submitted'; }
+interface Stored extends AssistantRequest { observedRunning?: boolean; resumeTarget?: string; afterMessageId?: number; reconciliationAttempts?: number; cancelAcknowledged?: boolean; originalStoredSessionId?: string; fingerprint: string; prompt: string; phase: 'accepted' | 'creating' | 'dispatching' | 'submitted'; }
 export const terminal = (r: AssistantRequest) => ['completed', 'recovered', 'cancelled', 'interrupted'].includes(r.state);
 export interface Rpc {
   connect(timeout?: number): Promise<void>; call(method: string, params: Record<string, unknown>, timeout?: number): Promise<unknown>;
@@ -41,7 +41,7 @@ export class AssistantRequests {
   private evidence: (root: string, profile?: string, afterMessageId?: number) => SavedEvidence;
   private options: { client: () => Rpc; pollMs: number; leaseMs: number };
   private raw(id: string): Stored | undefined { const row = this.db.prepare('SELECT data FROM requests WHERE id=?').get(id) as { data: string } | undefined; return row ? JSON.parse(row.data) : undefined; }
-  get(id: string): AssistantRequest | undefined { const r = this.raw(id); if (!r) return; const { fingerprint: _f, prompt: _p, phase: _s, originalStoredSessionId: _o, cancelAcknowledged: _c, reconciliationAttempts: _a, afterMessageId: _m, resumeTarget: _t, ...publicRow } = r; return { ...publicRow, response: publicRow.response.slice(0, MAX_RESPONSE_CHARS), responseLimited: publicRow.responseLimited || publicRow.response.length > MAX_RESPONSE_CHARS }; }
+  get(id: string): AssistantRequest | undefined { const r = this.raw(id); if (!r) return; const { observedRunning: _running, fingerprint: _f, prompt: _p, phase: _s, originalStoredSessionId: _o, cancelAcknowledged: _c, reconciliationAttempts: _a, afterMessageId: _m, resumeTarget: _t, ...publicRow } = r; return { ...publicRow, response: publicRow.response.slice(0, MAX_RESPONSE_CHARS), responseLimited: publicRow.responseLimited || publicRow.response.length > MAX_RESPONSE_CHARS }; }
   sessionRoots(id: string): string[] { const r = this.raw(id); return [r?.originalStoredSessionId, r?.storedSessionId].filter((v): v is string => !!v); }
   list(projectId?: string): AssistantRequest[] { if(projectId) return (this.db.prepare(projectId==='*' ? 'SELECT id FROM requests ORDER BY rowid' : "SELECT id FROM requests WHERE json_extract(data,'$.projectId')=? ORDER BY rowid").all(...(projectId==='*'?[]:[projectId])) as {id:string}[]).map(r=>this.get(r.id)!);  return (this.db.prepare("SELECT id FROM requests WHERE json_extract(data,'$.projectId') IS NULL AND (json_extract(data,'$.state') NOT IN ('completed','recovered','cancelled','interrupted') OR rowid IN (SELECT rowid FROM requests WHERE json_extract(data,'$.projectId') IS NULL ORDER BY rowid DESC LIMIT 20)) ORDER BY rowid DESC").all() as { id: string }[]).map(r => this.get(r.id)!).filter(r=>!r.projectId); }
   accept(id: string, text: string, attachments: { name: string; mimeType: string; content: string; encoding: string }[] = [], profile?: string, conversationId?: string, project?: {id:string;blockId?:string;context:string;sources:{sourceId:string;name:string;chunkNo:number;content:string}[]}) {
@@ -182,6 +182,7 @@ export class AssistantRequests {
         if (!sid) throw new Error('Missing recovered session');
         this.patch(id, { runtimeSessionId: sid, reconciliationAttempts: 0, storedSessionId: snapshot.stored_session_id ?? snapshot.session_key ?? this.raw(id)!.storedSessionId });
         if (terminal(this.raw(id)!)) break;
+        if (snapshot.running) this.patch(id, { observedRunning: true });
         const current = this.raw(id)!;
         const recoveredPartial = snapshot.inflight?.assistant;
         if (typeof recoveredPartial === 'string' && recoveredPartial.length > current.response.length) this.patch(id, { response: recoveredPartial, lastActivityAt: new Date().toISOString() });
@@ -195,6 +196,14 @@ export class AssistantRequests {
         if (snapshot.running === false && !['starting', 'waiting'].includes(snapshot.status ?? '')) {
           const evidence = this.evidence(current.originalStoredSessionId ?? current.storedSessionId!, current.profile, current.afterMessageId);
           const answer = evidence.incompleteLineage ? '' : evidence.response?.trim() ?? '';
+          // Admission can precede the worker becoming visible in activation snapshots.
+          // An initial idle snapshot is not evidence that this submitted turn stopped.
+          // Persist the observation so recovery follows the same rule without replaying.
+          if (!answer && !current.observedRunning && !current.cancelAcknowledged) {
+            this.patch(id, { state: current.cancelRequested ? 'cancelling' : 'reconnecting', progress: 'Waiting for Hermes to confirm the submitted request; nothing will be resent' });
+            await delay(this.options.pollMs);
+            continue;
+          }
           this.patch(id, { state: answer ? 'recovered' : current.cancelRequested && (interruptSent || current.cancelAcknowledged) ? 'cancelled' : 'interrupted', response: answer || String(pendingFields.response ?? this.raw(id)!.response), responseLimited: evidence.responseLimited || current.responseLimited, recovered: true, progress: answer ? 'Saved response recovered; original completion status unavailable' : current.cancelRequested && (interruptSent || current.cancelAcknowledged) ? 'Cancelled' : 'Stopped without a final response', error: !answer && !current.cancelRequested ? 'The original session is no longer running. No prompt was replayed.' : undefined });
           break;
         }

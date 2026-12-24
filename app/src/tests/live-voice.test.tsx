@@ -67,3 +67,50 @@ it('does not show listening when commentary becomes quiet during pending work',a
  await act(async()=>finish!(row));
  expect(view.container.querySelector('[data-voice-listening]')).toHaveAttribute('data-voice-listening','true');
 });
+
+it('speaks one update at 30 seconds and then the final answer, keeping the active ring while working',async()=>{
+ vi.spyOn(hermes,'createAssistantRequest').mockResolvedValue({...row,state:'running',response:''});
+ const list=vi.spyOn(hermes,'listAssistantRequests').mockResolvedValue([{...row,state:'running',response:''}]);
+ const view=await start();vi.useFakeTimers();
+ try {
+  await act(async()=>{mocks.handlers.onDelegation('slow',[fragment]);});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(29_999);});
+  expect(mocks.speak).not.toHaveBeenCalled();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+  expect(mocks.speak).toHaveBeenCalledExactlyOnceWith('slow','I’m still working on that—give me a moment.');
+  act(()=>mocks.handlers.onSpeakingChange(true));
+  expect(screen.getByRole('status')).toHaveTextContent('Working on your request');
+  expect(view.container.querySelector('[data-voice-active="true"]')).not.toBeNull();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});
+  expect(mocks.speak).toHaveBeenCalledTimes(1);
+  list.mockResolvedValue([row]);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1500);});
+  expect(mocks.speak).toHaveBeenLastCalledWith('slow',row.response);
+  expect(mocks.speak).toHaveBeenCalledTimes(2);
+ } finally {view.unmount();vi.useRealTimers();}
+});
+it('does not speak a delayed update after voice ends',async()=>{
+ vi.spyOn(hermes,'createAssistantRequest').mockResolvedValue({...row,state:'running',response:''});
+ vi.spyOn(hermes,'listAssistantRequests').mockResolvedValue([{...row,state:'running',response:''}]);
+ const view=await start();vi.useFakeTimers();
+ try {
+  await act(async()=>{mocks.handlers.onDelegation('ended',[fragment]);});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(20_000);});
+  fireEvent.click(screen.getByText('End voice mode'));
+  expect(view.container.querySelector('[data-voice-active="true"]')).toBeNull();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(40_000);});
+  expect(mocks.speak).not.toHaveBeenCalled();
+ } finally {view.unmount();vi.useRealTimers();}
+});
+it('only speaks the result when it arrives at the 30-second boundary',async()=>{
+ vi.spyOn(hermes,'createAssistantRequest').mockResolvedValue({...row,state:'running',response:''});
+ const list=vi.spyOn(hermes,'listAssistantRequests').mockResolvedValue([{...row,state:'running',response:''}]);
+ const view=await start();vi.useFakeTimers();
+ try {
+  await act(async()=>{mocks.handlers.onDelegation('boundary',[fragment]);});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(29_999);});
+  list.mockResolvedValue([row]);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+  expect(mocks.speak).toHaveBeenCalledExactlyOnceWith('boundary',row.response);
+ } finally {view.unmount();vi.useRealTimers();}
+});

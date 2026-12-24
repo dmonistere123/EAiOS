@@ -42,6 +42,36 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(async () => { managers.splice(0).forEach(m => m.close()); await vi.advanceTimersByTimeAsync(2000); vi.useRealTimers(); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
 
 describe('durable Assistant requests', () => {
+  it('waits through idle startup snapshots and recovery without failing or replaying the admitted turn', async () => {
+    const g = new FakeGateway(), r = root();
+    const client = g.client;
+    let starting = true;
+    g.client = () => {
+      const c = client(), call = c.call;
+      c.call = async (method, params, timeout) => {
+        const result = await call(method, params, timeout);
+        return method === 'session.activate' && starting ? { ...result as object, running: false } : result;
+      };
+      return c;
+    };
+    const a = manager(r, g); a.accept(id(90), 'work');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(a.get(id(90))?.state).toBe('reconnecting');
+    expect(g.submissions).toHaveLength(1);
+    a.close(); managers.splice(managers.indexOf(a), 1);
+    await vi.advanceTimersByTimeAsync(1100);
+    const b = manager(r, g);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(b.get(id(90))?.state).toBe('reconnecting');
+    starting = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(b.get(id(90))?.state).toBe('running');
+    g.finish('session-1', 'completed successfully');
+    expect(b.get(id(90))).toMatchObject({state:'completed', response:'completed successfully'});
+    expect(g.submissions).toHaveLength(1);
+  });
+
+
   it('continues native saved context only on explicit Send, using the compression tip and one submission after lost acknowledgement', async () => {
     const g = new FakeGateway(); g.allowLazy = true; g.loseAck = true;
     g.sessions.set('saved-tip', { running: false, messages: [{role:'user',text:'Remember blue'}, {role:'assistant',text:'Remembered blue'}] });
