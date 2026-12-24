@@ -388,3 +388,22 @@ nav[aria-label="Primary"] { background:radial-gradient(ellipse 125% 35% at -15% 
 .staff-photo-plato { background-image:url('/staff-plato.png'); }
 .staff-photo-content { background-image:url('/staff-content.png'); }
 .staff-photo-new-bot-4 { background-image:url('/staff-new-bot-4.png'); }
+
+/* Desktop Ally conversation modes */
+.ally-mode-tabs { display:flex; align-self:center; padding:4px; border:1px solid #ddd5eb; border-radius:999px; background:#f5f1fa; width:min(340px,100%); }
+.ally-mode-tabs button { flex:1; padding:9px 20px; border-radius:999px; color:#292043; font-weight:650; }
+.ally-mode-tabs button[aria-selected="true"] { color:white; background:#63349a; box-shadow:0 3px 9px #4c287a44; }
+.ally-desktop [hidden] { display:none !important; }
+.ally-desktop > .ally-concept { flex:1; justify-content:center; gap:8px; padding:24px 0 64px; }
+.ally-desktop > .ally-concept .ally-concept-portrait { width:210px; height:210px; background-size:1561px 878px; background-position:-567px -60px; }
+.ally-desktop > .ally-concept .ally-concept-portrait.assistant-artwork-pepper { background-size:cover; background-position:center; }
+.ally-desktop > .ally-concept strong { font-size:22px; }
+.ally-desktop .ally-concept-voice { max-width:26rem; margin-top:18px; }
+.ally-desktop .voice-portrait-controls > div { justify-content:center; }
+.ally-chat-header { position:relative; padding-right:72px; }
+.ally-chat-portrait { position:absolute; right:3px; top:0; width:54px; height:54px; background-size:401px 226px; background-position:-146px -16px; cursor:default; }
+.ally-chat-portrait.assistant-artwork-pepper { background-size:cover; background-position:center; }
+.ally-voice-notice { text-align:center; color:#665c78; }
+.ally-preview-controls { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; max-width:32rem; }
+.ally-preview-controls p { flex-basis:100%; color:#6c617c; font-size:13px; }
+.ally-preview-controls button { border:1px solid #8656b4; border-radius:10px; padding:9px 14px; color:#542887; background:#f4edfb; font-weight:600; }

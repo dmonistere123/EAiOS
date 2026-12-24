@@ -12,12 +12,13 @@ export function voicePrompt(fragments: LiveTranscriptFragment[]): string {
  return [...turns].reverse().find(t=>t.speaker==='user')?.text.trim().slice(0,12000) ?? '';
 }
 const terminal=(row:RequestView)=>['completed','recovered','cancelled','interrupted'].includes(row.state);
-export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted,portraitMode=false,mobile=false,onActiveChange}:{mobile?:boolean;onActiveChange?:(active:boolean)=>void;portraitMode?:boolean;adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
+export function LiveVoice({adapter=hermes,conversation,history,disabled,onStart,onAccepted,portraitMode=false,mobile=false,onActiveChange,enabled=true}:{enabled?:boolean;mobile?:boolean;onActiveChange?:(active:boolean)=>void;portraitMode?:boolean;adapter?:Pick<typeof hermes,'createAssistantRequest'|'listAssistantRequests'>;conversation?:AssistantConversation|null;history:ChatMessage[];disabled:boolean;onStart:()=>void;onAccepted:(row:RequestView)=>void}) {
  const [state,setState]=useState('off');const [speaking,setSpeaking]=useState(false);const [error,setError]=useState('');const [captions,setCaptions]=useState<LiveTranscriptFragment[]>([]);const [muted,setMuted]=useState(false);
  const session=useRef<VoiceLiveSession|null>(null);const generation=useRef(0);const binding=useRef<AssistantConversation|null>(null);
  const latest=useRef({conversation,history,disabled,onStart,onAccepted});latest.current={conversation,history,disabled,onStart,onAccepted};
  const stop=useCallback(()=>{generation.current++;const old=session.current;session.current=null;old?.dispose();setState('off');setSpeaking(false);setMuted(false);},[]);
  useEffect(()=>{onActiveChange?.(state!=='off');},[state,onActiveChange]);
+ useEffect(()=>{if(!enabled)stop();},[enabled,stop]);
  useEffect(()=>{
   if(!mobile)return;
   const suspend=()=>{if(session.current){stop();setError('Voice ended. Tap the microphone to reconnect when you’re ready.');}};

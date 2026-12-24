@@ -66,6 +66,9 @@ function SessionTranscriptDrawer({ session, profile, agentName: speakerName, onC
 let mobileConversationSelection: AssistantConversation | null = null;
 export default function Assistant({mobile = false, mobileView = 'voice'}: {mobile?: boolean; mobileView?: 'voice' | 'chat'} = {}) {
   const [voiceTarget, setVoiceTarget] = useState<HTMLDivElement | null>(null);
+  const [desktopMode, setDesktopMode] = useState<'voice' | 'chat'>('voice');
+  const [previewListening, setPreviewListening] = useState(false);
+  const [previewMuted, setPreviewMuted] = useState(false);
   const location=useLocation();
   const [insightBrief]=useState(()=>typeof location.state?.insightBrief==='string'?location.state.insightBrief.slice(0,16000):'');
   const s = useRuntime();
@@ -429,17 +432,31 @@ export default function Assistant({mobile = false, mobileView = 'voice'}: {mobil
   </div>;
 
   return (
-    <div className="flex h-full flex-col gap-6">
-      <div className="ally-concept">
+    <div className="ally-desktop flex h-full flex-col gap-4">
+      <div className="ally-mode-tabs" role="tablist" aria-label={`Choose how to talk with ${AGENT_NAME}`}>
+        <button type="button" role="tab" aria-selected={desktopMode === 'voice'} onClick={() => setDesktopMode('voice')}>🎙 Voice</button>
+        <button type="button" role="tab" aria-selected={desktopMode === 'chat'} onClick={() => { setDesktopMode('chat'); setPreviewListening(false); setPreviewMuted(false); }}>▤ Chat</button>
+      </div>
+      <div className="ally-concept" hidden={desktopMode !== 'voice'}>
         <button className={"ally-concept-portrait"+selectedArtwork().portraitClass} aria-label={`Start voice mode with ${AGENT_NAME}`} onClick={() => {
+          if (adapterMode === 'mock' && !hermes.listAssistantRequests) { setPreviewListening(true); return; }
           const voice = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.trim() === 'Start voice mode');
           if (voice && !voice.disabled) voice.click();
           else window.alert('Voice mode is already active or currently unavailable. Check the voice controls beside the portrait.');
         }}><span className="ally-concept-mic" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span></button>
         <strong>{AGENT_NAME}</strong><span>Click to start voice mode</span>
         <div ref={setVoiceTarget} className="ally-concept-voice" />
+        {adapterMode === 'mock' && !hermes.listAssistantRequests && <div className="ally-preview-controls">
+          <p>Development preview · voice is simulated</p>
+          {!previewListening ? <button type="button" onClick={() => setPreviewListening(true)}>Start voice mode</button> : <>
+            <p role="status">{previewMuted ? 'Microphone muted' : 'Listening — you can speak naturally'}</p>
+            <button type="button" onClick={() => setPreviewMuted(!previewMuted)}>{previewMuted ? 'Unmute microphone' : 'Mute microphone'}</button>
+            <button type="button" onClick={() => { setPreviewListening(false); setPreviewMuted(false); }}>End voice mode</button>
+          </>}
+        </div>}
       </div>
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+      <header className="ally-chat-header flex shrink-0 flex-wrap items-center justify-between gap-4" hidden={desktopMode !== 'chat'}>
+        <div aria-label={`${AGENT_NAME} portrait`} role="img" className={"ally-concept-portrait ally-chat-portrait"+selectedArtwork().portraitClass}/>
 
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">My Assistant</h1>
@@ -469,7 +486,7 @@ export default function Assistant({mobile = false, mobileView = 'voice'}: {mobil
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
+      <div className="ally-chat-content flex min-h-0 flex-1 flex-col gap-4 xl:flex-row" hidden={desktopMode !== 'chat'}>
         {/* conversation — always Ally */}
         <Card className="flex min-h-0 min-w-0 flex-col h-[calc(100dvh-8rem)] flex-none p-4 xl:flex-[3] xl:h-full">
           {contextIsAlly && <div className="lg:hidden"><ConversationSearch query={conversationQuery} day={conversationDay} onQuery={setConversationQuery} onDay={setConversationDay}/>{sessionListError && <p role="status" className="mb-2 text-xs text-warn">{sessionListError}</p>}</div>}
@@ -483,7 +500,7 @@ export default function Assistant({mobile = false, mobileView = 'voice'}: {mobil
               {allSessions.filter(row => !['kanban','tool'].includes(row.source)).map(row => <option key={row.id} value={row.id}>{row.source === 'telegram' ? 'Telegram · ' : ''}{row.title}</option>)}
             </select>
           </label>}
-          {selectedConversation?.source === 'telegram' && contextIsAlly ? <TelegramHistory conversation={selectedConversation} onClose={() => selectConversation(null)} /> : hermes.listAssistantRequests ? <AssistantRequests voiceTarget={voiceTarget} initialPrompt={insightBrief} selection={selectedConversation} onSelect={selectConversation} onRows={setRequestRows} /> : <>
+          {selectedConversation?.source === 'telegram' && contextIsAlly ? <TelegramHistory conversation={selectedConversation} onClose={() => selectConversation(null)} /> : hermes.listAssistantRequests ? <AssistantRequests voiceTarget={voiceTarget} voiceEnabled={desktopMode === 'voice'} initialPrompt={insightBrief} selection={selectedConversation} onSelect={selectConversation} onRows={setRequestRows} /> : <>
           <SectionTitle className="shrink-0">Conversation with {AGENT_NAME}</SectionTitle>
           <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
             {thread.length === 0 && streaming === null && (
@@ -592,6 +609,7 @@ export default function Assistant({mobile = false, mobileView = 'voice'}: {mobil
         )}
       </div>
 
+      {desktopMode === 'voice' && selectedConversation?.source === 'telegram' && <p className="ally-voice-notice">Voice is unavailable for Telegram conversations. Choose another conversation in Chat to talk with Ally.</p>}
       {openChunk && <ChunkDrawer chunkId={openChunk} onClose={() => setOpenChunk(null)} />}
       {openSession && (!contextIsAlly || hermes.listAssistantRequests) && (
         <SessionTranscriptDrawer session={openSession} profile={contextId} agentName={contextName} onClose={() => setOpenSession(null)} />

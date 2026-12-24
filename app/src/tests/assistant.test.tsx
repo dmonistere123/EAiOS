@@ -6,7 +6,7 @@
  * thread from the adapter and the orchestration panel from REAL work items.
  */
 import { describe, expect, it, beforeAll, beforeEach, afterEach, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Assistant, { parseCitations } from '../pages/Assistant';
@@ -252,6 +252,7 @@ describe('citations (6.4b, F8)', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     const chips = await screen.findAllByRole('button', { name: /⧉ source 1/ }, { timeout: 4000 });
     await user.click(chips[chips.length - 1]); // the just-seeded reply's chip
     // drawer resolves the mock chunk (source k-01 = Q3 board deck)
@@ -272,6 +273,7 @@ describe('Assistant page (mock mode)', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     // seeded greeting from the mock adapter
     expect(await screen.findByText(/chief of staff/, undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.queryByText('Current orchestration')).not.toBeInTheDocument();
@@ -292,6 +294,7 @@ describe('Assistant page (mock mode)', () => {
     const subscription = vi.spyOn(hermes, 'subscribeAssistant').mockImplementation(handler => { emit = handler; return () => {}; });
     try {
       render(<MemoryRouter><Assistant /></MemoryRouter>);
+      fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
       await act(async () => {});
       act(() => { emit({ kind: 'start' }); emit({ kind: 'progress', text: 'Using web search' }); });
       expect(screen.getByText('Using web search')).toBeInTheDocument();
@@ -312,6 +315,7 @@ describe('Assistant page (mock mode)', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     const picker = await screen.findByLabelText('Channel context');
     await screen.findByRole('option', { name: 'Scout' });
     await user.selectOptions(picker, 'scout');
@@ -328,6 +332,7 @@ describe('Assistant page (mock mode)', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     await screen.findByText(/chief of staff/);
     // The message list is the scrollable region; the composer form follows it.
     const thread = screen.getByLabelText('Message Ally').closest('form')?.previousElementSibling as HTMLElement;
@@ -431,6 +436,7 @@ describe('Assistant voice I/O', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     expect(await screen.findByRole('button', { name: 'Speak to Ally' })).toBeInTheDocument();
   });
 
@@ -441,6 +447,7 @@ describe('Assistant voice I/O', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     await screen.findByText(/chief of staff/);
     const speakButtons = await screen.findAllByRole('button', { name: 'Read aloud' });
     expect(speakButtons.length).toBeGreaterThan(0);
@@ -455,7 +462,22 @@ describe('Assistant voice I/O', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }));
     await screen.findByText(/chief of staff/);
     expect(screen.queryByRole('button', { name: 'Speak to Ally' })).not.toBeInTheDocument();
   });
+});
+
+
+it('switches modes without losing an unsent chat draft', async () => {
+  render(<MemoryRouter><Assistant /></MemoryRouter>);
+  expect(screen.getByRole('tab', {name:/Voice/})).toHaveAttribute('aria-selected','true');
+  expect(screen.queryByRole('textbox',{name:'Message Ally'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab',{name:/Chat/}));
+  const composer=screen.getByRole('textbox',{name:'Message Ally'});
+  fireEvent.change(composer,{target:{value:'My unfinished thought'}});
+  fireEvent.click(screen.getByRole('tab',{name:/Voice/}));
+  expect(screen.queryByRole('textbox',{name:'Message Ally'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab',{name:/Chat/}));
+  expect(screen.getByRole('textbox',{name:'Message Ally'})).toHaveValue('My unfinished thought');
 });

@@ -43,6 +43,7 @@ describe('channel views (D-B1)', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    await user.click(screen.getByRole('tab', {name:/Chat/}));
     const picker = await screen.findByLabelText('Channel context');
     await screen.findByRole('option', { name: 'Quill' }); // agents slice hydrates async
     await user.selectOptions(picker, 'quill');
@@ -60,6 +61,7 @@ describe('channel views (D-B1)', () => {
         <Assistant />
       </MemoryRouter>,
     );
+    await user.click(screen.getByRole('tab', {name:/Chat/}));
     // greeting bubble fragment unique from the header copy ("…your chief of staff.")
     await screen.findByText(/Ask me to draft something/);
     // seed an exchange at the adapter level; the page rides its own subscription
@@ -106,6 +108,7 @@ describe('contextual rail (W2, D-B2)', () => {
   it("clicking another agent's session opens a read-only transcript drawer (never a chat target)", async () => {
     const user = userEvent.setup();
     renderAt('/assistant');
+    await user.click(screen.getByRole('tab', {name:/Chat/}));
     const picker = await screen.findByLabelText('Channel context');
     await screen.findByRole('option', { name: 'Quill' });
     await user.selectOptions(picker, 'quill');

@@ -123,3 +123,15 @@ it('separates Talk and Chat, shares the saved thread, and releases the mic when 
   fireEvent.click(screen.getByRole('link', {name:'Chat with Ally'}));
   expect(await screen.findByRole('textbox', {name:'New prompt for Ally'})).toHaveValue('Keep this draft');
 });
+it('ends the desktop live session when switching away from Voice', async () => {
+  const target=document.createElement('div'); document.body.appendChild(target);
+  const view=render(<AssistantRequests voiceTarget={target} voiceEnabled/>);
+  await act(async()=>{});
+  fireEvent.click(screen.getByRole('button',{name:'Start voice mode'}));
+  await screen.findByText('Listening — you can speak naturally');
+  view.rerender(<AssistantRequests voiceTarget={target} voiceEnabled={false}/>);
+  await waitFor(()=>expect(voice.dispose).toHaveBeenCalledOnce());
+  act(()=>voice.handlers.onDelegation('late',spoken('Do not submit')));
+  expect(api.createAssistantRequest).not.toHaveBeenCalled();
+  view.unmount(); target.remove();
+});
